@@ -4,7 +4,7 @@
 
 PopkaTV plays movies and series from a folder on your Mac — no online sources, no accounts. With
 [PopkaDisplay](../README.md) running, two buttons in the player — **TV** (the Raspberry Pi's monitor) and **Tablet** —
-send the picture to those screens while the sound stays on the Mac, in step with it. Version 1.0.0, macOS 26 or newer.
+send the picture to those screens while the sound stays on the Mac, in step with it. Version 1.0.1, macOS 26 or newer.
 
 ## The library
 
@@ -90,9 +90,8 @@ Test library from `make_samples`: 1080p24 H.264, 1080p30 HEVC, 720p25 H.264 seri
   resumes, → +10 s, ← −10 s, Esc pauses and takes the film off the TV.
 
 - Tablet (Galaxy Tab S5e, awake, PopkaDisplay's app in front): first frame 195 ms after the `cast`; 928 frames
-  shown, 0 late (tablet's log), with a pause, a resume and a seek. Asleep (dozing, the app stopped) the tablet
-  refuses at once with «No screen surface» — its app has no surface to play on; that is the tablet app's
-  `MainActivity.movieOpen`, the same for any player.
+  shown, 0 late (tablet's log), with a pause, a resume and a seek. Asleep (dozing): since 2.12 the tablet app wakes
+  the screen and waits for its surface — first frame 0.62 s after the `cast`, 641 frames shown, 4 late.
 
 **Not checked:** lip sync by eye or by measurement — the TV shows each frame at
 the moment AVPlayer's clock gives for it and the Pi showed every frame on time, but the offset between the monitor's
@@ -128,5 +127,5 @@ PopkaTV — свой плеер фильмов и сериалов из папк
 кадр через 225–327 мс после `cast`, кадры отдаются за 245–250 мс, на Малинке опоздавших 0 во всех потоках (1141,
 995, 894 — из HEVC, 348, 153, 225, 119); пауза на экране — через 254–286 мс, пуск и перемотка — 303–308 мс; круг ▶ и
 строка плеера (`tools/screen`), клавиши Малинки (`tools/lid close`, `keys_probe`). Планшет (не спит, PopkaDisplay на экране) — первый кадр через 195 мс после `cast`, показано 928, опоздало 0;
-спящий планшет отвечает «No screen surface» (у приложения планшета нет поверхности). **Не проверено:** губы и звук на глаз и замером, медиаклавиши и AirPods, щелчки мышью, весь экран, настоящие
+спящий планшет (с 2.12 — сам просыпается) — первый кадр через 0,62 с после `cast`, показано 641, опоздало 4. **Не проверено:** губы и звук на глаз и замером, медиаклавиши и AirPods, щелчки мышью, весь экран, настоящие
 фильмы, Intel.

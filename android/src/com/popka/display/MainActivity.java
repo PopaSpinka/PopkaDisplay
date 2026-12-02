@@ -77,6 +77,17 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     // Видео на экран (docs/VIDEO.md): планшет сам играет файл на свою поверхность по линии времени Mac.
     private MoviePlayer movie;
     private volatile boolean movieOn;
+    // Видео пришло, а поверхности нет (планшет спал — окно ушло с экрана): экран будим, окно — вперёд, видео ждёт
+    // поверхность (surfaceCreated) до SURFACE_WAIT_MS; не дождались — ошибка, как раньше сразу.
+    private static final int SURFACE_WAIT_MS = 5000;
+    private int pendingSid; private String pendingUrl; private long pendingMediaUs, pendingAt; private int pendingRate;
+    private boolean pending;
+    private final Runnable pendingTimeout = () -> {
+        if (!pending) return;
+        pending = false;
+        Log.w(VideoDecoder.TAG, String.format("видео %08x: поверхность не появилась за %d мс", pendingSid, SURFACE_WAIT_MS));
+        receiver.movieState(pendingSid, MoviePlayer.ERROR, 0, getString(R.string.movie_no_surface));
+    };
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -310,6 +321,13 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     @Override public void surfaceCreated(SurfaceHolder h) {
         if (testMode) { startTest(h); return; }
+        if (pending) {   // видео ждало поверхность — оно и берёт её (распаковщик стола ему не нужен)
+            pending = false;
+            ui.removeCallbacks(pendingTimeout);
+            Log.i(VideoDecoder.TAG, String.format("видео %08x: поверхность появилась — начинаю", pendingSid));
+            openMovie(pendingSid, pendingUrl, pendingMediaUs, pendingRate, pendingAt);
+            return;
+        }
         makeDecoder(h);
     }
     @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int hgt) {
@@ -452,7 +470,23 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         runOnUiThread(() -> {
             if (movie != null && movie.sid == sid) { movie.timeline(mediaUs, rate, at); return; }
             if (videoOn && !movieOn) { receiver.movieState(sid, MoviePlayer.ERROR, 0, getString(R.string.movie_busy)); return; }
-            if (!video.getHolder().getSurface().isValid()) { receiver.movieState(sid, MoviePlayer.ERROR, 0, getString(R.string.movie_no_surface)); return; }
+            if (!video.getHolder().getSurface().isValid()) {
+                pending = true;
+                pendingSid = sid; pendingUrl = url; pendingMediaUs = mediaUs; pendingRate = rate; pendingAt = at;
+                ui.removeCallbacks(pendingTimeout);
+                ui.postDelayed(pendingTimeout, SURFACE_WAIT_MS);
+                Log.i(VideoDecoder.TAG, String.format("видео %08x: поверхности нет (экран спит?) — бужу, жду до %d мс", sid, SURFACE_WAIT_MS));
+                wakeScreen();
+                toFront();
+                return;
+            }
+            openMovie(sid, url, mediaUs, rate, at);
+        });
+    }
+
+    /** Видео на поверхность (она есть; зовётся в потоке окна). */
+    private void openMovie(int sid, String url, long mediaUs, int rate, long at) {
+        {
             if (movie != null) stopMovie(movie, false);
             VideoDecoder d = decoder;   // поверхность — видео: поток стола сейчас не идёт
             decoder = null;
@@ -473,16 +507,27 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 @Override public void size(int s, int w, int h) { ui.post(() -> { if (movie != null && movie.sid == s) fitVideo(w, h); }); }
             });
             movie.start();
-        });
+        }
+    }
+
+    /** Окно — вперёд (планшет спал: после пробуждения на экране может быть не оно). */
+    private void toFront() {
+        android.content.Intent i = new android.content.Intent(this, MainActivity.class);
+        i.addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { startActivity(i); } catch (Exception e) { Log.w(VideoDecoder.TAG, "окно вперёд: " + e); }
     }
 
     @Override public void movieTime(int sid, long mediaUs, int rate, long at) {
-        ui.post(() -> { if (movie != null && movie.sid == sid) movie.timeline(mediaUs, rate, at); });
+        ui.post(() -> {
+            if (movie != null && movie.sid == sid) movie.timeline(mediaUs, rate, at);
+            else if (pending && pendingSid == sid) { pendingMediaUs = mediaUs; pendingRate = rate; pendingAt = at; }
+        });
     }
 
     /** Mac убрал видео: оно перетекает в заставку за 0,7 с (кадры идут, пока перетекает), потом кончается. */
     @Override public void movieStop(int sid) {
         ui.post(() -> {
+            if (pending && pendingSid == sid) { pending = false; ui.removeCallbacks(pendingTimeout); return; }
             if (movie == null || movie.sid != sid) return;
             videoOn = false;
             fadeSplash(true);
