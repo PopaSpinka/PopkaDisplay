@@ -1,0 +1,43 @@
+#!/bin/sh
+# Собрать программу в трее PopkaDisplay.app, подписать сертификатом Apple Development (постоянная подпись —
+# разрешение «Запись экрана» не слетает после сборки) и поставить в /Applications (заменяется только своя).
+#   tools/app          — собрать, подписать, поставить, запустить
+#   tools/app -b       — только собрать в build/PopkaDisplay.app
+#   PHONE=0 tools/app … — без телефона (как публичная сборка: код под `#if PHONE` не входит); по умолчанию — с ним
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+APP="$ROOT/build/PopkaDisplay.app"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$ROOT/mac/app/Info.plist" "$APP/Contents/Info.plist"
+rm -rf "$APP/Contents/Resources/ru.lproj" && cp -R "$ROOT/mac/app/ru.lproj" "$APP/Contents/Resources/"   # системные окна по-русски
+FLAGS=""; [ "${PHONE:-1}" = "0" ] || FLAGS="-D PHONE"
+if [ ! -f "$APP/Contents/Resources/AppIcon.icns" ] || [ "$ROOT/tools/make_icon.swift" -nt "$APP/Contents/Resources/AppIcon.icns" ]; then
+  T=$(mktemp -d)
+  swift "$ROOT/tools/make_icon.swift" "$T/AppIcon.iconset" && iconutil -c icns -o "$APP/Contents/Resources/AppIcon.icns" "$T/AppIcon.iconset"
+  rm -rf "$T"
+fi
+# ошибка сборки — стоп: иначе подписывалась и ставилась прежняя сборка, будто новая (было 24.11)
+ERR=$(mktemp)
+if ! swiftc -O -swift-version 5 $FLAGS -parse-as-library -import-objc-header "$ROOT/mac/VirtualDisplay.h" \
+  -o "$APP/Contents/MacOS/PopkaDisplay" "$ROOT"/mac/engine/*.swift "$ROOT"/mac/app/*.swift "$ROOT/mac/popkad/TestPattern.swift" 2>"$ERR"; then
+  grep -E "error:" -A3 "$ERR"; rm -f "$ERR"; echo "сборка не вышла — ничего не ставлю"; exit 1
+fi
+rm -f "$ERR"
+test -x "$APP/Contents/MacOS/PopkaDisplay"
+ID=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
+if [ -n "$ID" ]; then codesign --force --sign "$ID" "$APP" 2>&1 | grep -v "replacing existing" || true
+else codesign --force --sign - "$APP"; echo "нет сертификата Apple Development — подпись временная"; fi
+[ "${1:-}" = "-b" ] && { echo "$APP"; exit 0; }
+DEST=/Applications/PopkaDisplay.app
+if [ -d "$DEST" ] && [ "$(defaults read "$DEST/Contents/Info" CFBundleIdentifier 2>/dev/null)" != "com.popka.popkadisplay" ]; then
+  echo "в /Applications есть чужой PopkaDisplay.app — не трогаю"; exit 1
+fi
+# выход по-хорошему: программа закрывает сеанс (Pi получает «пока», AWDL возвращается), потом — замена
+if pgrep -x PopkaDisplay >/dev/null; then
+  osascript -e 'tell application "PopkaDisplay" to quit' >/dev/null 2>&1 || true
+  for i in 1 2 3 4 5 6; do pgrep -x PopkaDisplay >/dev/null || break; sleep 0.5; done
+  pkill -x PopkaDisplay 2>/dev/null && sleep 1 || true
+fi
+rm -rf "$DEST" && cp -R "$APP" "$DEST"
+open -g "$DEST"   # -g: не на передний план — иначе нажатия клавиш уходят программе без окон (звук ошибки)
+echo "$DEST"

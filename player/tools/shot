@@ -1,0 +1,10 @@
+#!/bin/sh
+# The PopkaTV window as a PNG: player/tools/shot FILE.png [PID]
+set -eu
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+BIN=$ROOT/build/player-tools/shot
+if [ ! -x "$BIN" ] || [ "$ROOT/player/tools/shot.swift" -nt "$BIN" ]; then
+  mkdir -p "$(dirname "$BIN")"; xcrun swiftc -O -o "$BIN" "$ROOT/player/tools/shot.swift"
+fi
+mkdir -p "$(dirname "$1")"
+exec "$BIN" "$@"

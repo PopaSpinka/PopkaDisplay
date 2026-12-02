@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- аксессуар, в который планшет переключает Mac (провод USB, docs/TABLET.md) -->
+<resources>
+    <usb-accessory manufacturer="Popka" model="PopkaDisplay" />
+</resources>

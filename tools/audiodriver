@@ -1,0 +1,28 @@
+#!/bin/sh
+# Звуковое устройство PopkaDisplay (docs/AUDIO.md): собрать модуль службы звука macOS и подписать тем же
+# сертификатом Apple Development, что программу в трее.
+#   tools/audiodriver          — собрать в build/PopkaAudio.driver и показать команду установки
+#   tools/audiodriver status   — стоит ли, загружен ли (журнал службы звука), видно ли устройство
+# Ставит пользователь сам (пароль администратора): команда — ниже, после сборки.
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+DRV="$ROOT/build/PopkaAudio.driver"
+DEST=/Library/Audio/Plug-Ins/HAL/PopkaAudio.driver
+
+if [ "${1:-}" = "status" ]; then
+  [ -d "$DEST" ] && echo "стоит: $DEST ($(defaults read "$DEST/Contents/Info" CFBundleShortVersionString))" || echo "не стоит"
+  log show --last 10m --predicate 'subsystem == "com.popka.display" && category == "audio"' --style compact 2>/dev/null | tail -8
+  system_profiler SPAudioDataType 2>/dev/null | grep -A3 "PopkaDisplay" || echo "устройства PopkaDisplay в системе нет"
+  exit 0
+fi
+
+mkdir -p "$DRV/Contents/MacOS"
+cp "$ROOT/mac/audio/Info.plist" "$DRV/Contents/Info.plist"
+clang -O2 -Wall -bundle -arch arm64 -mmacosx-version-min=14.0 -framework CoreAudio -framework CoreFoundation \
+  -o "$DRV/Contents/MacOS/PopkaAudio" "$ROOT/mac/audio/PopkaAudio.c"
+ID=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
+if [ -n "$ID" ]; then codesign --force --sign "$ID" "$DRV" 2>&1 | grep -v "replacing existing" || true
+else codesign --force --sign - "$DRV"; echo "нет сертификата Apple Development — подпись временная"; fi
+echo "собрано: $DRV"
+echo "поставить (пароль администратора — твой):"
+echo "  sudo rm -rf $DEST && sudo cp -R $DRV $DEST && sudo killall coreaudiod"

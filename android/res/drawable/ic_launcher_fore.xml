@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Значок: экран с подставкой — второй монитор; поле 108, видно — круг 66 в середине -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:strokeColor="#F2F2F4"
+        android:strokeWidth="3"
+        android:fillColor="#00000000"
+        android:pathData="M35,38 h38 a4,4 0 0 1 4,4 v20 a4,4 0 0 1 -4,4 h-38 a4,4 0 0 1 -4,-4 v-20 a4,4 0 0 1 4,-4 z" />
+    <path
+        android:fillColor="#F2F2F4"
+        android:pathData="M46,71 h16 v3 h-16 z" />
+</vector>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Тексты приложения: английский — основной, перевод — values-ru (язык — по системе планшета) -->
+<resources>
+    <string name="app_name" translatable="false">PopkaDisplay</string>
+    <!-- сопряжение (Receiver → MainActivity) -->
+    <string name="pair_request">“%1$s” wants to show its screen here</string>
+    <string name="pair_hint">Enter this code on the Mac · expires in %1$d s</string>
+    <string name="paired">Paired with “%1$s”</string>
+    <string name="paired_hint">The Mac screen will appear in a moment</string>
+    <!-- плашка «нет связи» -->
+    <string name="lost_title">No connection to the Mac</string>
+    <string name="lost_hint">The picture will come back on its own once Wi‑Fi recovers</string>
+    <!-- видео на экран: отказ — Mac показывает этот текст (docs/VIDEO.md) -->
+    <string name="movie_busy">The tablet is showing the Mac desktop</string>
+    <string name="movie_no_surface">No screen surface</string>
+    <!-- дата под часами заставки: день недели, число, месяц -->
+    <string name="date_line">%1$s · %3$s %2$d</string>
+    <string-array name="days">
+        <item>SUNDAY</item><item>MONDAY</item><item>TUESDAY</item><item>WEDNESDAY</item>
+        <item>THURSDAY</item><item>FRIDAY</item><item>SATURDAY</item>
+    </string-array>
+    <string-array name="months">
+        <item>JANUARY</item><item>FEBRUARY</item><item>MARCH</item><item>APRIL</item><item>MAY</item><item>JUNE</item>
+        <item>JULY</item><item>AUGUST</item><item>SEPTEMBER</item><item>OCTOBER</item><item>NOVEMBER</item><item>DECEMBER</item>
+    </string-array>
+</resources>

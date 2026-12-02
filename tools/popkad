@@ -1,0 +1,16 @@
+#!/bin/sh
+# Собрать popkad (если исходники новее) и запустить: tools/popkad [аргументы popkad…]
+# Только собрать — tools/popkad -b; PHONE=0 — без кода телефона (как публичная сборка)
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+OUT="$ROOT/build/popkad"
+mkdir -p "$ROOT/build"
+FLAGS=""; [ "${PHONE:-1}" = "0" ] || FLAGS="-D PHONE"
+# сборка другого вида (с телефоном или без) — заново
+[ "$(cat "$OUT.flags" 2>/dev/null)" = "$FLAGS" ] || rm -f "$OUT"
+if [ ! -x "$OUT" ] || [ -n "$(find "$ROOT/mac/engine" "$ROOT/mac/popkad" "$ROOT/mac/VirtualDisplay.h" -newer "$OUT" 2>/dev/null | head -1)" ]; then
+  swiftc -O -swift-version 5 $FLAGS -import-objc-header "$ROOT/mac/VirtualDisplay.h" -o "$OUT" "$ROOT"/mac/engine/*.swift "$ROOT"/mac/popkad/*.swift
+  echo "$FLAGS" > "$OUT.flags"
+fi
+[ "${1:-}" = "-b" ] && { echo "$OUT"; exit 0; }
+exec "$OUT" "$@"

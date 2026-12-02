@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+# Сверка двух кадров NV12 (строками, без добивки): сколько байт различается, PSNR по Y и UV.
+#   tools/nv12_diff a.nv12 b.nv12 [ширина высота]   (по умолчанию 2560 1440)
+import math, sys
+a, b = open(sys.argv[1], 'rb').read(), open(sys.argv[2], 'rb').read()
+w, h = (int(sys.argv[3]), int(sys.argv[4])) if len(sys.argv) > 4 else (2560, 1440)
+n = w * h
+for name, x, y in (("Y", a[:n], b[:n]), ("UV", a[n:n * 3 // 2], b[n:n * 3 // 2])):
+    diff = [abs(p - q) for p, q in zip(x, y) if p != q]
+    sse = sum(d * d for d in diff)
+    psnr = "бесконечность (одинаковые)" if sse == 0 else f"{10 * math.log10(255 * 255 * len(x) / sse):.1f} дБ"
+    print(f"{name}: различается {len(diff)} байт из {len(x)}, наибольшая разница {max(diff) if diff else 0}, PSNR {psnr}")

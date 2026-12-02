@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+# Разбор записи хода курсора (MouseTrace, cursor-*.csv): насколько ровно ходил курсор macOS по кадрам монитора —
+# отдельно трекпад и мышь Pi, по скоростям. Окно, которое тащат, идёт за курсором, так что это и ход окна.
+#   tools/cursor_stats файл.csv [период_кадра_мс=13.34]
+# Неровность кадра — |сдвиг − среднее за ±3 кадра| / среднее; рывок — больше 40 %; стоп-кадр — сдвига нет, а вокруг
+# движение. Для мыши ещё: шаг отчётов, сколько отсчётов в отчёте на медленной скорости, приход пакетов.
+import csv, math, statistics, sys
+
+path = sys.argv[1]
+period = float(sys.argv[2]) * 1e6 if len(sys.argv) > 2 else 13.34e6
+cur, rx, rxa, post = [], [], [], []
+for r in csv.DictReader(open(path)):
+    row = (int(r["t"]), float(r["x"]), float(r["y"]), int(r["a"]), int(r["b"]))
+    {"cur": cur, "rx": rx, "rxa": rxa, "post": post}.get(r["kind"], []).append(row)   # own, edge — передачи (cursor_handoff)
+print(f"курсор: {len(cur)} мест, пакетов мыши: {len(rx)}, событий хода: {len(post)}")
+
+def segments(src):
+    """Куски движения одного источника (пауза > 120 мс — новый кусок)."""
+    segs, s = [], []
+    for t, x, y, pi, inside in cur:
+        if pi != src or not inside:
+            if len(s) > 5: segs.append(s)
+            s = []
+            continue
+        if s and t - s[-1][0] > 120e6:
+            if len(s) > 5: segs.append(s)
+            s = []
+        s.append((t, x, y))
+    if len(s) > 5: segs.append(s)
+    return segs
+
+def frames(seg):
+    """Место на каждом кадре (последнее известное к моменту кадра) → сдвиги по кадрам."""
+    out, i = [], 0
+    t = seg[0][0] + period
+    prev = (seg[0][1], seg[0][2])
+    while t <= seg[-1][0]:
+        while i + 1 < len(seg) and seg[i + 1][0] <= t: i += 1
+        p = (seg[i][1], seg[i][2])
+        out.append(math.hypot(p[0] - prev[0], p[1] - prev[1]))
+        prev = p
+        t += period
+    return out
+
+def report(name, src):
+    bins = {"медленно (< 150 точек/с)": [], "средне (150–600)": [], "быстро (> 600)": []}
+    for seg in segments(src):
+        d = frames(seg)
+        for k in range(3, len(d) - 3):
+            avg = sum(d[k - 3:k + 4]) / 7
+            if avg < 0.05: continue
+            v = avg / period * 1e9
+            key = list(bins)[0 if v < 150 else 1 if v < 600 else 2]
+            bins[key].append((abs(d[k] - avg) / avg, d[k] == 0 and avg > 0.3))
+    print(f"\n{name}:")
+    for k, vals in bins.items():
+        if not vals: print(f"  {k}: нет"); continue
+        u = sorted(v[0] for v in vals)
+        jerk = sum(1 for v in u if v > 0.4) / len(u) * 100
+        stall = sum(1 for v in vals if v[1]) / len(vals) * 100
+        print(f"  {k}: кадров {len(u)}, неровность медиана {u[len(u)//2]*100:.0f} %, 95 % {u[len(u)*95//100]*100:.0f} %,"
+              f" рывков {jerk:.1f} %, стоп-кадров {stall:.1f} %")
+
+report("Трекпад и мышь Mac (курсор вёл Mac)", 0)
+report("Мышь Малинки", 1)
+
+if rx:
+    steps = [(b[0] - a[0]) / 1e6 for a, b in zip(rx, rx[1:]) if 0 < b[0] - a[0] < 60e6]
+    if steps:
+        s = sorted(steps)
+        print(f"\nмышь Pi: шаг отчётов медиана {s[len(s)//2]:.2f} мс, 5–95 % {s[len(s)*5//100]:.2f}–{s[len(s)*95//100]:.2f} мс")
+    mags = [math.hypot(r[3], r[4]) for r in rx if r[3] or r[4]]
+    small = [m for m in mags if m <= 2.5]
+    if mags:
+        print(f"  отчётов со сдвигом: {len(mags)}, из них 1–2 отсчёта (медленно): {len(small)} ({len(small)/len(mags)*100:.0f} %)")
+    zeros = 0
+    for a, b, c in zip(rx, rx[1:], rx[2:]):
+        if not (b[3] or b[4]) and (a[3] or a[4]) and (c[3] or c[4]) and c[0] - a[0] < 40e6: zeros += 1
+    print(f"  отчётов без сдвига посреди движения: {zeros}")
+if rx and rxa and len(rx) == len(rxa):
+    arr = sorted((b[0] - a[0]) / 1e6 for a, b in zip(rx, rxa))
+    print(f"  приход пакета после события: медиана {arr[len(arr)//2]:.1f}, 95 % {arr[len(arr)*95//100]:.1f}, 99 % {arr[len(arr)*99//100]:.1f}, макс {arr[-1]:.1f} мс")
+if post:
+    gaps = sorted((b[0] - a[0]) / 1e6 for a, b in zip(post, post[1:]) if b[0] - a[0] < 50e6)
+    if gaps: print(f"  события хода: шаг медиана {gaps[len(gaps)//2]:.2f} мс, 95 % {gaps[len(gaps)*95//100]:.2f} мс")

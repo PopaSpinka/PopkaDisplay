@@ -1,0 +1,100 @@
+#!/bin/sh
+# Команды к планшету (Android) с Mac — по adb, кабель USB.
+#   tools/tablet info              — модель, Android, экран, Wi-Fi, адрес
+#   tools/tablet probe ИМЯ [арг…]  — пробник android/probes/ИМЯ.java: собрать (javac → d8) и запустить на планшете
+#                                    через app_process (без приложения; права — как у adb shell)
+#   tools/tablet shot [файл]       — снимок экрана планшета (reports/tablet-shot.png)
+#   tools/tablet fonts             — шрифты часов заставки с Pi (downloads/fonts, в git не идут; потом — install)
+#   tools/tablet kiosk on|off|remove|status — док: киоск (docs/TABLET.md, «Док»)
+#   tools/tablet finger ЖЕСТ X Y [DX DY МС] — палец для проверок в разбор касаний: dtap — двойное касание, rtap — касание
+#                                    двумя, scroll — два пальца ведут на DX, DY за МС, drag — один палец (пиксели экрана)
+#   tools/tablet build [release]   — собрать приложение (android/build.sh) → build/android/PopkaDisplay.apk;
+#                                    release — для выпуска: build/android/PopkaDisplay-<версия>.apk
+#   tools/tablet install [release] — собрать и поставить (adb install -r: данные приложения остаются; ключ у обеих один)
+#   tools/tablet run | stop        — открыть приложение заново (прежнее — закрыть) | закрыть
+#   tools/tablet log [сек]         — журнал приложения; с числом — столько секунд и выйти
+#   tools/tablet play ФАЙЛ [fps] [now|pts] [op=72]
+#                                  — проверка пути кадра без Mac: поток HEVC (Annex B) с Mac — в папку приложения на
+#                                    планшете и открыть его с этим файлом; журнал (log) — распаковка и путь до экрана
+# Планшет — первый в `adb devices` (или ANDROID_SERIAL). Нужны: Android SDK (brew android-commandlinetools:
+# build-tools 35.0.0, платформа android-34) и JDK 17 (brew openjdk@17).
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+SDK=${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}
+BT=$SDK/build-tools/35.0.0
+JAR=$SDK/platforms/android-34/android.jar
+JAVA_HOME=${JAVA_HOME:-/opt/homebrew/opt/openjdk@17}
+export JAVA_HOME PATH="$JAVA_HOME/bin:$PATH"
+PKG=com.popka.display
+
+cmd=${1:-info}
+[ $# -gt 0 ] && shift
+case "$cmd" in
+  info)
+    adb shell 'echo "$(getprop ro.product.model), Android $(getprop ro.build.version.release) (API $(getprop ro.build.version.sdk))";
+      wm size | tail -1; wm density | tail -1;
+      ip -4 -br addr show wlan0;
+      dumpsys wifi 2>/dev/null | grep -m1 "mWifiInfo" | tr "," "\n" | grep -E "^ *(RSSI|Link speed|Frequency):" | tr -d "\n"; echo;
+      dumpsys battery | grep -E "^  (level|AC powered|USB powered)" | tr -s " " | tr "\n" " "; echo' ;;
+  probe)
+    name=$1; shift
+    out=$ROOT/build/android-probes/$name
+    rm -rf "$out"; mkdir -p "$out/classes" "$out/dex"
+    javac -source 8 -target 8 -bootclasspath "$JAR" -classpath "$BT/core-lambda-stubs.jar" -encoding UTF-8 -Xlint:-options -d "$out/classes" "$ROOT/android/probes/$name.java"
+    "$BT/d8" --min-api 26 --lib "$JAR" --output "$out/dex" $(find "$out/classes" -name '*.class')
+    adb push "$out/dex/classes.dex" "/data/local/tmp/popka-$name.dex" >/dev/null
+    exec adb shell CLASSPATH="/data/local/tmp/popka-$name.dex" app_process / "$name" "$@" ;;
+  build)
+    exec "$ROOT/android/build.sh" "$@" ;;
+  install)
+    "$ROOT/android/build.sh" "$@"
+    if [ "${1:-}" = release ]; then apk=$(ls -t "$ROOT"/build/android/PopkaDisplay-*.apk | head -1); else apk=$ROOT/build/android/PopkaDisplay.apk; fi
+    adb install -r "$apk" ;;
+  run)
+    adb shell am start -S -n "$PKG/.MainActivity" ;;
+  stop)
+    adb shell am force-stop "$PKG" ;;
+  log)
+    if [ $# -gt 0 ]; then
+      adb logcat -c; sleep "$1"; adb logcat -d -s PopkaDisplay:V AndroidRuntime:E
+    else
+      exec adb logcat -s PopkaDisplay:V AndroidRuntime:E
+    fi ;;
+  play)
+    f=$1; shift
+    dir=/sdcard/Android/data/$PKG/files
+    adb shell mkdir -p "$dir"
+    adb push "$f" "$dir/" >/dev/null
+    fps=60; rel=now; op=72
+    for a in "$@"; do case "$a" in pts|now) rel=$a ;; op=*) op=${a#op=} ;; *) fps=$a ;; esac; done
+    adb shell am start -S -n "$PKG/.MainActivity" --es play "$(basename "$f")" --ei fps "$fps" --es release "$rel" --ei op "$op" ;;
+  fonts)
+    # шрифты часов заставки — с Pi (там они у часов монитора), в downloads/fonts (в git не идут)
+    mkdir -p "$ROOT/downloads/fonts"
+    "$ROOT/tools/pi" ssh 'cd /usr/local/share/fonts/googlesans && tar -cf - GoogleSans*.ttf OFL-GoogleSans*.txt' | tar -C "$ROOT/downloads/fonts" -xf -
+    ls "$ROOT/downloads/fonts" ;;
+  kiosk)
+    # док (android/…/Kiosk.java): on — включить (если приложение ещё не владелец — команда для пользователя), off — выйти
+    # из киоска (владелец остаётся), remove — перестать быть владельцем, status — как сейчас
+    case "${1:-status}" in
+      on)
+        if adb shell dpm list-owners 2>/dev/null | grep -q "$PKG" || adb shell dumpsys device_policy | grep -A2 "Device Owner" | grep -q "$PKG"; then
+          adb shell am broadcast -a com.popka.display.KIOSK -p "$PKG" --es do on >/dev/null; echo "киоск включён"
+        else
+          echo "приложение ещё не владелец устройства — это настройка безопасности, команду запускает пользователь:"
+          echo "  adb shell dpm set-device-owner $PKG/.AdminReceiver"
+        fi ;;
+      off|remove) adb shell am broadcast -a com.popka.display.KIOSK -p "$PKG" --es do "$1" >/dev/null; echo "киоск: $1" ;;
+      status) adb shell 'dumpsys device_policy | grep -A2 "Device Owner"; dumpsys activity activities | grep mLockTaskModeState' ;;
+    esac ;;
+  finger)
+    # палец для проверок (android/…/TestFinger.java): dtap|rtap|scroll|drag X Y [DX DY МС]
+    g=$1; x=$2; y=$3; dx=${4:-0}; dy=${5:-300}; ms=${6:-400}
+    adb shell am broadcast -a com.popka.display.FINGER -p "$PKG" --es g "$g" --ei x "$x" --ei y "$y" --ei dx "$dx" --ei dy "$dy" --ei ms "$ms" >/dev/null ;;
+  shot)
+    f=${1:-$ROOT/reports/tablet-shot.png}
+    mkdir -p "$(dirname "$f")"
+    adb exec-out screencap -p > "$f" && echo "$f" ;;
+  *)
+    echo "нет такой команды: $cmd" >&2; exit 2 ;;
+esac

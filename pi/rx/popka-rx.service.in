@@ -1,0 +1,18 @@
+# Ставит pi/install.sh: @BINDIR@ — куда поставлен приёмник (docs/INSTALL-PI.md)
+[Unit]
+Description=PopkaDisplay receiver (docs/PI.md)
+After=network-online.target
+
+[Service]
+# язык надписей на мониторе и прочие настройки: POPKA_LANG=en|ru, POPKA_RX_LEAD_US (docs/PI.md)
+EnvironmentFile=-/etc/default/popka-rx
+# яркость монитора по DDC/CI — нужен /dev/i2c-* (docs/PI.md, «Яркость»)
+ExecStartPre=-/sbin/modprobe i2c-dev
+ExecStart=@BINDIR@/popka-rx
+Restart=always
+RestartSec=1
+CPUSchedulingPolicy=fifo
+CPUSchedulingPriority=20
+
+[Install]
+WantedBy=multi-user.target

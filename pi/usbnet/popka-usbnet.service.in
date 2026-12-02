@@ -1,0 +1,12 @@
+# Ставит pi/install.sh: @BINDIR@ — куда поставлена программа (docs/INSTALL-PI.md)
+[Unit]
+Description=PopkaDisplay USB cable to the Mac: own USB network (docs/CABLE.md)
+After=network.target
+
+[Service]
+ExecStart=@BINDIR@/popka-usbnet
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

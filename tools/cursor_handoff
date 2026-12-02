@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+# Передачи курсора между Mac и Pi в записи хода (cursor-*.csv): Mac отдал курсор Pi (курсор зашёл на монитор Pi или
+# мышь Pi сменила трекпад) и курсор ушёл с монитора Pi на другой экран. Для каждой — наибольший откат: курсор macOS
+# шёл в одну сторону и вернулся назад (точки). Окно, которое тащат, идёт за курсором — откат виден и на нём.
+#   tools/cursor_handoff файл.csv [файл.csv …]
+# Передачи — строки own (решение Mac) и edge (ушёл за край); в записях до 29.11 их нет — тогда по смене флага
+# «ведёт Pi» в пакетах мыши (rxa).
+import csv, math, sys
+
+
+def backtrack(w):
+    """Наибольший откат в последовательности мест: от направления движения с начала куска."""
+    best, where = 0.0, None
+    for i in range(1, len(w)):
+        dx, dy = w[i][1] - w[0][1], w[i][2] - w[0][2]
+        n = math.hypot(dx, dy)
+        if n < 1:
+            continue
+        ux, uy = dx / n, dy / n
+        for j in range(i + 1, len(w)):
+            back = -((w[j][1] - w[i][1]) * ux + (w[j][2] - w[i][2]) * uy)
+            if back > best:
+                best, where = back, (w[i], w[j])
+    return best, where
+
+
+worst = []
+for f in sys.argv[1:]:
+    rows = sorted(((r["kind"], int(r["t"]), float(r["x"]), float(r["y"]), int(r["a"]), int(r["b"]))
+                   for r in csv.DictReader(open(f))), key=lambda r: r[1])
+    if not rows:
+        continue
+    t0 = rows[0][1]
+    post = [(r[1], r[2], r[3]) for r in rows if r[0] == "post"]
+    events = [(r[1], "Mac → Pi" if r[4] else "Pi → Mac") for r in rows if r[0] == "own"]
+    events += [(r[1], "ушёл за край") for r in rows if r[0] == "edge"]
+    if not events:   # старая запись: по флагу в пакетах мыши
+        rxa = [r for r in rows if r[0] == "rxa"]
+        events = [(b[1], "Mac → Pi" if b[2] else "Pi → Mac") for a, b in zip(rxa, rxa[1:]) if a[2] != b[2]]
+    events.sort()
+    print(f"== {f}: передач {len(events)}")
+    for t, what in events:
+        w = [p for p in post if t - 60e6 <= p[0] <= t + 80e6]
+        if len(w) < 4:
+            continue
+        best, where = backtrack(w)
+        worst.append(best)
+        at = f"({where[0][1]:.0f},{where[0][2]:.0f} → {where[1][1]:.0f},{where[1][2]:.0f})" if where and best >= 1 else ""
+        print(f"  {(t - t0) / 1e9:7.2f} с  {what:12s}  откат {best:6.1f} точки {at}")
+if worst:
+    print(f"передач: {len(worst)}, откат больше 5 точек: {sum(1 for b in worst if b > 5)}, наибольший {max(worst):.1f}")

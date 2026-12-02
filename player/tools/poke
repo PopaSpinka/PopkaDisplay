@@ -1,0 +1,12 @@
+#!/bin/sh
+# Drive a debug build of PopkaTV (player/build.sh --debug) without the mouse:
+#   poke home [all|movies|series] | settings | details NAME | lang en|ru
+#   poke play NAME[|SEASON|EPISODE] | playpause | seek SECONDS | step ±SECONDS | next | previous | close | rescan
+#   poke cast monitor|tablet      — the same as the TV / Tablet button in the player
+set -eu
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+BIN=$ROOT/build/player-tools/poke
+if [ ! -x "$BIN" ] || [ "$ROOT/player/tools/poke.swift" -nt "$BIN" ]; then
+  mkdir -p "$(dirname "$BIN")"; xcrun swiftc -O -o "$BIN" "$ROOT/player/tools/poke.swift"
+fi
+exec "$BIN" "$@"

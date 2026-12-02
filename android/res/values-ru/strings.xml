@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Перевод текстов приложения на русский (основные — values/strings.xml) -->
+<resources>
+    <string name="pair_request">«%1$s» хочет вывести сюда свой экран</string>
+    <string name="pair_hint">Введите этот код на Mac · действует ещё %1$d с</string>
+    <string name="paired">Сопряжено с «%1$s»</string>
+    <string name="paired_hint">сейчас появится экран Mac</string>
+    <string name="lost_title">Нет связи с Mac</string>
+    <string name="lost_hint">Картинка вернётся сама, как только Wi‑Fi оживёт</string>
+    <string name="movie_busy">на планшете идёт трансляция стола</string>
+    <string name="movie_no_surface">экрана нет</string>
+    <string name="date_line">%1$s · %2$d %3$s</string>
+    <string-array name="days">
+        <item>ВОСКРЕСЕНЬЕ</item><item>ПОНЕДЕЛЬНИК</item><item>ВТОРНИК</item><item>СРЕДА</item>
+        <item>ЧЕТВЕРГ</item><item>ПЯТНИЦА</item><item>СУББОТА</item>
+    </string-array>
+    <string-array name="months">
+        <item>ЯНВАРЯ</item><item>ФЕВРАЛЯ</item><item>МАРТА</item><item>АПРЕЛЯ</item><item>МАЯ</item><item>ИЮНЯ</item>
+        <item>ИЮЛЯ</item><item>АВГУСТА</item><item>СЕНТЯБРЯ</item><item>ОКТЯБРЯ</item><item>НОЯБРЯ</item><item>ДЕКАБРЯ</item>
+    </string-array>
+</resources>

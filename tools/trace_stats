@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+# Разбор записи кадров (popkad trace=файл.csv): отставание от кабеля отдельно для одиночных кадров
+# (перед кадром экран стоял 6+ тактов — нажатие клавиши, клик) и для кадров движения; ровность движения —
+# сколько кадров движения показано не через столько же обновлений, через сколько их сняли на Mac.
+#   tools/trace_stats reports/a.csv [reports/b.csv …]
+import csv, sys
+from collections import Counter
+
+PERIOD = 1000 / 74.964   # мс
+GAP = 6                  # тактов тишины перед кадром — «одиночный»
+
+def pct(v, p):
+    v = sorted(v)
+    return v[min(len(v) - 1, int(len(v) * p / 100))] if v else float('nan')
+
+for path in sys.argv[1:]:
+    rows = [r for r in csv.DictReader(open(path)) if r['display'] and r['pi_shown'] and r['status'] == '1']
+    t0 = float(rows[0]['display']) if rows else 0
+    iso, dense, judder, steps = [], [], 0, 0
+    macSteps, piSteps, pairs = Counter(), Counter(), Counter()
+    prev = None
+    for r in rows:
+        d, s = float(r['display']), float(r['pi_shown'])
+        if d - t0 < 1500:            # разгон сеанса — не в счёт
+            prev = (d, s); continue
+        lag = s - d
+        gap = round((d - prev[0]) / PERIOD) if prev else 99
+        if gap >= GAP:
+            iso.append(lag)
+        else:
+            dense.append(lag)
+            steps += 1
+            pstep = round((s - prev[1]) / PERIOD)
+            macSteps[gap] += 1; piSteps[pstep] += 1
+            if pstep != gap: judder += 1; pairs[(gap, pstep)] += 1
+        prev = (d, s)
+    print(f"{path}")
+    for name, v in (("одиночные", iso), ("движение", dense)):
+        if v: print(f"  {name:10} {len(v):5} кадров: позже кабеля медиана {pct(v,50):5.1f}, 95 % {pct(v,95):5.1f}, худший {max(v):5.1f} мс")
+    if steps:
+        print(f"  ровность движения: {judder} из {steps} шагов не в такт Mac ({100*judder/steps:.1f} %)")
+        fmt = lambda c: ", ".join(f"{k}: {v}" for k, v in sorted(c.items()))
+        print(f"  шаги в тактах — Mac: {fmt(macSteps)}; Pi: {fmt(piSteps)}")
+        if pairs: print("  не в такт (Mac → Pi): " + ", ".join(f"{a}→{b} ×{n}" for (a, b), n in pairs.most_common(6)))
+    if dense:
+        # по секундам: медиана отставания секунды заметно выше медианы прогона — запас «раздут»
+        bysec = {}
+        for r in rows:
+            d = float(r['display'])
+            if d - t0 >= 1500: bysec.setdefault(int((d - t0) // 1000), []).append(float(r['pi_shown']) - d)
+        base = pct(dense, 50)
+        high = sum(1 for v in bysec.values() if pct(v, 50) > base + 6)
+        print(f"  секунд с отставанием выше обычного (> {base + 6:.0f} мс): {high} из {len(bysec)}")
+    if rows:
+        sec = (float(rows[-1]['display']) - t0) / 1000
+        print(f"  показано {len(rows)} кадров за {sec:.1f} с ({len(rows)/sec:.1f} к/с)")

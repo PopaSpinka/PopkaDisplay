@@ -1,0 +1,4 @@
+/* Системные окна macOS (разрешения) — по-русски, когда macOS на русском; база — английская, в Info.plist. */
+NSHumanReadableCopyright = "PopkaDisplay — свой второй монитор для Mac";
+NSLocalNetworkUsageDescription = "PopkaDisplay находит Малинку в домашней сети и показывает на её мониторе второй экран Mac.";
+NSScreenCaptureUsageDescription = "PopkaDisplay передаёт картинку второго экрана на монитор Малинки.";

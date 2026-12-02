@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+# Переключения мышь Pi ↔ трекпад в записи хода курсора (cursor-*.csv): откуда курсор пошёл после смены — с места, где
+# его оставили, или «телепортом». Скачок — расстояние между последним местом курсора до смены и первым после.
+#   tools/cursor_switch файл.csv
+import csv, math, sys
+cur = [(int(r['t']), float(r['x']), float(r['y']), int(r['a'])) for r in csv.DictReader(open(sys.argv[1])) if r['kind'] == 'cur']
+jumps = []
+for a, b in zip(cur, cur[1:]):
+    if a[3] != b[3]:
+        d = math.hypot(b[1] - a[1], b[2] - a[2])
+        jumps.append(d)
+        who = "трекпад → мышь Pi" if b[3] == 1 else "мышь Pi → трекпад"
+        print(f"{who}: скачок {d:.1f} точки (через {(b[0] - a[0]) / 1e6:.0f} мс)")
+if jumps:
+    print(f"переключений: {len(jumps)}, скачок больше 5 точек: {sum(1 for j in jumps if j > 5)}, наибольший {max(jumps):.1f}")
+else:
+    print("переключений не было")

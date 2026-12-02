@@ -1,0 +1,15 @@
+#!/bin/sh
+# Собрать пробник из mac/probes: tools/probe имя [аргументы запуска…]
+# Бинарник — build/probes/имя; с аргументами (или -r) — сразу запустить.
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+name=$1; shift
+mkdir -p "$ROOT/build/probes"
+out="$ROOT/build/probes/$name"
+src="$ROOT/mac/probes/$name.swift"
+if [ "$src" -nt "$out" ] || [ "$ROOT/mac/VirtualDisplay.h" -nt "$out" ]; then
+  swiftc -O -import-objc-header "$ROOT/mac/VirtualDisplay.h" -o "$out" "$src"
+fi
+if [ "${1:-}" = "-r" ]; then shift; exec "$out" "$@"; fi
+[ $# -gt 0 ] && exec "$out" "$@"
+echo "$out"
