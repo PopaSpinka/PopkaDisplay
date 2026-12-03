@@ -2,13 +2,17 @@
 
 **Turn a Raspberry Pi 5 (with any HDMI monitor) or an Android tablet into a real second display for your Mac — over Wi‑Fi or a USB cable.**
 
-[English](#english) · [Русский](#русский)
+[English](#english) · [Русский](#русский) · [▶ Video review / Видеообзор](https://www.youtube.com/watch?v=uBcB8nKu2zg)
 
 ![PopkaDisplay menu-bar panel](docs/images/panel.png)
 
 ---
 
 ## English
+
+### Video review
+
+[![PopkaDisplay video review on YouTube](https://img.youtube.com/vi/uBcB8nKu2zg/maxresdefault.jpg)](https://www.youtube.com/watch?v=uBcB8nKu2zg)
 
 ### What it is
 
@@ -118,6 +122,10 @@ This is a personal project published as is. It works every day on the author's h
 ---
 
 ## Русский
+
+### Видеообзор
+
+[▶ Обзор PopkaDisplay на YouTube](https://www.youtube.com/watch?v=uBcB8nKu2zg)
 
 ### Что это
 
