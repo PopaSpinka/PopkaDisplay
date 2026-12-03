@@ -12,7 +12,7 @@
 
 ### Video review
 
-[![PopkaDisplay video review on YouTube](https://img.youtube.com/vi/uBcB8nKu2zg/maxresdefault.jpg)](https://www.youtube.com/watch?v=uBcB8nKu2zg)
+[▶ PopkaDisplay review on YouTube](https://www.youtube.com/watch?v=uBcB8nKu2zg)
 
 ### What it is
 
