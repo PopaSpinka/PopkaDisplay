@@ -449,7 +449,7 @@ private struct InputPane: View {
     Title(text: L("Mouse & Keyboard", "Мышь и клавиатура"), sub: devices, dot: m.piInput)
     Box {
       SwitchRow(title: L("Raspberry Pi mouse and keyboard", "Мышь и клавиатура Малинки"), line: false, on: $m.piInput)
-      if m.piInput && !(PiMouse.allowed && !m.mouseNeedsPermission) {
+      if m.piInput && !(PiMouse.allowed && !m.inputNeedsPermission) {
         Row(title: L("Accessibility access needed", "Нужен «Универсальный доступ»")) {
           Button(L("Open…", "Открыть…")) { m.openAccessibilitySettings() }.controlSize(.small)
         }

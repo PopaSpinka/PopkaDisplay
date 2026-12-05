@@ -135,8 +135,8 @@ final class Engine {
   /// Что подключено к Pi (мышь, клавиатуры) — на главной очереди: в начале сеанса и при перемене.
   var onInputDevices: (([PiInputDevice]) -> Void)?
   /// Мышь или клавиатура Pi в ходу, а права «Универсальный доступ» нет — на главной очереди, один раз за сеанс.
-  var onMouseNeedsPermission: (() -> Void)?
-  private var mousePermissionSaid = false
+  var onInputNeedsPermission: (() -> Void)?
+  private var inputPermissionReported = false
   private var mouseSeconds = 0
   /// Папка программы (там журнал и записи хода курсора).
   static let supportDir: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
@@ -266,9 +266,9 @@ final class Engine {
     mouse.onNote = { [weak self] n in DispatchQueue.main.async { self?.onNote?(n) } }
     let needPermission: () -> Void = { [weak self] in
       DispatchQueue.main.async {
-        guard let self, !self.mousePermissionSaid else { return }
-        self.mousePermissionSaid = true
-        self.onMouseNeedsPermission?()
+        guard let self, !self.inputPermissionReported else { return }
+        self.inputPermissionReported = true
+        self.onInputNeedsPermission?()
       }
     }
     final class Pressed: @unchecked Sendable {   // только поток приёма PiLink

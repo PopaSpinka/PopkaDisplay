@@ -59,10 +59,10 @@ struct PanelView: View {
       if capturePermissionNeeded {
         WideButton(title: L("Allow Screen Recording…", "Разрешить запись экрана…")) { m.requestScreenCapturePermission() }
       }
-      if m.mouseNeedsPermission {
-        WideButton(title: L("Allow Raspberry Pi Mouse…", "Разрешить мышь Малинки…")) { m.openAccessibilitySettings() }
-          .help(L("The Raspberry Pi's mouse and keyboard control this Mac — Accessibility access is needed",
-                  "Мышь и клавиатура Малинки управляют этим Mac — нужен «Универсальный доступ»"))
+      if m.inputNeedsPermission {
+        WideButton(title: L("Allow Control of Mac…", "Разрешить управление Mac…")) { m.openAccessibilitySettings() }
+          .help(L("Accessibility access is needed to control the Mac from a receiver.",
+                  "Разрешение «Универсальный доступ» нужно для управления Mac с приёмника."))
       }
       if ui.optionHeld {
         WideButton(title: L("Quit PopkaDisplay", "Выйти из PopkaDisplay")) { m.quit() }
@@ -85,11 +85,11 @@ struct PanelView: View {
   /// Какие строки сейчас есть — сменились: строки съезжают плавно.
   private var rows: [Bool] {
     let r = [monitorBrightness, sound, showTablet, tabletBrightness, m.filmInPlayer && m.nowPlaying != nil,
-             pairingNeeded, tabletPairingNeeded, capturePermissionNeeded, m.mouseNeedsPermission, ui.optionHeld]
+             pairingNeeded, tabletPairingNeeded, capturePermissionNeeded, m.inputNeedsPermission, ui.optionHeld]
     return r
   }
 
-  private var needsGap: Bool { pairingNeeded || tabletPairingNeeded || capturePermissionNeeded || m.mouseNeedsPermission || ui.optionHeld }
+  private var needsGap: Bool { pairingNeeded || tabletPairingNeeded || capturePermissionNeeded || m.inputNeedsPermission || ui.optionHeld }
   private var pairingNeeded: Bool { if case .pairing(.needed) = m.state { return true }; return false }
   private var tabletPairingNeeded: Bool { if case .pairing(.needed) = m.tabletState { return true }; return false }
   private var capturePermissionNeeded: Bool { m.state == .capturePermissionNeeded || m.tabletState == .capturePermissionNeeded }

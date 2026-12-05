@@ -64,7 +64,7 @@ Download the files from the [latest release](../../releases/latest).
    ```bash
    xattr -dr com.apple.quarantine /Applications/PopkaDisplay.app
    ```
-3. Allow what it asks for: **Screen Recording** (to capture the virtual display), **Local Network** (to find the Pi), and later **Accessibility** (only if you want the Pi's mouse and keyboard to control the Mac).
+3. Allow **Screen Recording** to capture the virtual display and **Local Network** to find the receiver. The app asks for **Accessibility** when you first try to control the Mac with the tablet's touchscreen or the Pi's mouse or keyboard.
 4. The welcome window offers one Terminal command that lets the app switch AWDL off and on without a password (otherwise the Mac's Wi‑Fi leaves its channel twice a second and the picture stutters). You type your password yourself; you can skip this step.
 
 **2. Sound on the Pi monitor (optional)** — `PopkaAudio-<version>-driver.zip`
@@ -167,7 +167,7 @@ PopkaDisplay — второй монитор для Mac: программа в �
    ```bash
    xattr -dr com.apple.quarantine /Applications/PopkaDisplay.app
    ```
-3. Разрешить, что она спросит: **Запись экрана**, **Локальная сеть**, позже — **Универсальный доступ** (только если мышь и клавиатура Pi должны управлять Mac).
+3. Разрешить **Запись экрана** и **Локальную сеть**. Для управления Mac касаниями на планшете или мышью и клавиатурой Pi нужен **Универсальный доступ**. Программа запрашивает его при первой попытке ввода.
 4. Окно первого запуска даст одну команду для Терминала — разрешить программе выключать AWDL без пароля (иначе Wi‑Fi Mac дважды в секунду уходит с канала и картинка дёргается). Пароль вводите вы сами; шаг можно пропустить.
 
 Язык программы — английский; русский — в **Settings → Language**.

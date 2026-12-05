@@ -56,7 +56,7 @@ final class AppModel: ObservableObject {
   private var piShows: Bool { if case .running = state { return true }; return false }
   @Published var stats = EngineStats()
   @Published var brightness: Double?            // яркость монитора Pi, % (DDC/CI); nil — монитор не умеет
-  @Published var mouseNeedsPermission = false   // мышь Pi двигается, а «Универсального доступа» у программы нет
+  @Published private(set) var inputNeedsPermission = false   // ввод с приёмника требует «Универсальный доступ»
   @Published var mode: PiMode?
   @Published var piName = ""
   @Published var pairWrong = false
@@ -538,7 +538,7 @@ final class AppModel: ObservableObject {
     o.audio = true   // звуковое устройство PopkaDisplay — пока идёт картинка (стоит ли драйвер — его дело)
     o.lidClosedAt = lid.closedAt
     o.rotation = rotation
-    let e = Engine(options: o)
+    let e = makeEngineWithInput(o)
     e.early = earlyPi; earlyPi = nil
     e.idle = idle
     e.awdlEnabled = awdlOff
@@ -573,7 +573,6 @@ final class AppModel: ObservableObject {
     e.onSecond = { [weak self] st in
       self?.stats = st; self?.wifi = AppModel.readWifi()
     }
-    e.onMouseNeedsPermission = { [weak self] in self?.askMousePermission() }
     e.onNote = { AppLog.write($0) }
     e.onInputDevices = { [weak self] list in
       if self?.inputDevices != list {
@@ -602,21 +601,30 @@ final class AppModel: ObservableObject {
 
   var sessionActive: Bool { engine != nil }
 
-  // MARK: мышь и клавиатура Малинки — нужно «Универсальный доступ» (включает пользователь в Системных настройках)
+  // MARK: управление Mac с приёмника
 
-  private var permissionTimer: Timer?
-  private var permissionAsked = false
-  func askMousePermission() {
-    guard !PiMouse.allowed else { mouseNeedsPermission = false; return }
-    mouseNeedsPermission = true
-    AppLog.write("мышь или клавиатура Малинки в ходу — нужно разрешение «Универсальный доступ»")
-    if !permissionAsked { permissionAsked = true; PiMouse.askPermission() }   // окно macOS — раз за запуск
-    permissionTimer?.invalidate()   // дали — убрать просьбу
-    permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] t in
+  private var inputPermissionAsked = false
+
+  private func makeEngineWithInput(_ options: EngineOptions) -> Engine {
+    let engine = Engine(options: options)
+    engine.onInputNeedsPermission = { [weak self] in self?.askInputPermission() }
+    return engine
+  }
+
+  private func askInputPermission() {
+    guard !PiMouse.allowed, !inputNeedsPermission else { return }
+    inputNeedsPermission = true
+    AppLog.write("управление Mac с приёмника: нужно разрешение «Универсальный доступ»")
+    if !inputPermissionAsked {
+      inputPermissionAsked = true
+      PiMouse.askPermission()
+    }
+    Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] t in
       MainActor.assumeIsolated {
-        guard let self, PiMouse.allowed else { return }
-        self.mouseNeedsPermission = false
-        AppLog.write("разрешение «Универсальный доступ» есть — мышь и клавиатура Малинки работают")
+        guard let self else { t.invalidate(); return }
+        guard PiMouse.allowed else { return }
+        self.inputNeedsPermission = false
+        AppLog.write("управление Mac с приёмника: разрешение «Универсальный доступ» выдано")
         t.invalidate()
       }
     }
@@ -767,7 +775,7 @@ final class AppModel: ObservableObject {
         o.host = addr
         o.inputOnly = true
         o.input = self.inputForEngine
-        let e = Engine(options: o)
+        let e = self.makeEngineWithInput(o)
         // AWDL — как в полном сеансе: включённая, она уводит Wi-Fi на свои каналы, и пакеты мыши опаздывают (замер 24.11:
         // пинг до Малинки 95 % — 81 мс, каждый четвёртый дольше 20 мс; выключена — 6,3 мс и ни одного) — мышь рывками
         e.awdlEnabled = self.awdlOff
@@ -781,7 +789,6 @@ final class AppModel: ObservableObject {
           default: break
           }
         }
-        e.onMouseNeedsPermission = { [weak self] in self?.askMousePermission() }
         e.onNote = { AppLog.write($0) }
         // яркость монитора под видео: Малинка сообщает её, когда видео пришло (сеанс одной мыши монитор не будит)
         e.onBrightness = { [weak self, weak e] p in
@@ -1086,7 +1093,7 @@ final class AppModel: ObservableObject {
     o.wake = !piShows            // крышка и зеркало — забота сеанса Малинки, пока картинка на ней (Engine.wake)
     o.lidClosedAt = lid.closedAt
     o.tabletSerial = defaults.string(forKey: "tabletSerial") ?? ""   // провод USB — сразу, если планшет уже знаком
-    let e = Engine(options: o)
+    let e = makeEngineWithInput(o)
     e.early = earlyTablet; earlyTablet = nil
     e.awdlEnabled = awdlOff
     e.idle = idle
