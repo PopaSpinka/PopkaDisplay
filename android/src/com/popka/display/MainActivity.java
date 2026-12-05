@@ -218,7 +218,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         if (!usbRegistered) {
             IntentFilter f = new IntentFilter(UsbManager.ACTION_USB_ACCESSORY_DETACHED);
             f.addAction(USB_PERMISSION);
-            registerReceiver(usbEvents, f);
+            // Android 13+ требует явно указать, доступен ли динамический BroadcastReceiver извне.
+            // Этот приёмник обслуживает системное USB-отключение и наш PendingIntent — наружу его не экспортируем.
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(usbEvents, f, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(usbEvents, f);
             usbRegistered = true;
             ui.postDelayed(usbPoll, 2000);
         }
@@ -232,7 +235,11 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     usbAsked = true;
                     Log.i(VideoDecoder.TAG, "провод: прошу разрешение на аксессуар");
                     if (kiosk != null) kiosk.unpin();   // окно вопроса — системное: закреплённое приложение его не пускает
-                    um.requestPermission(a, PendingIntent.getBroadcast(this, 0, new Intent(USB_PERMISSION).setPackage(getPackageName()), 0));
+                    // UsbManager добавляет USB_ACCESSORY в Intent, поэтому PendingIntent должен быть mutable.
+                    int flags = Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0;
+                    PendingIntent permission = PendingIntent.getBroadcast(
+                            this, 0, new Intent(USB_PERMISSION).setPackage(getPackageName()), flags);
+                    um.requestPermission(a, permission);
                 }
                 return;
             }
