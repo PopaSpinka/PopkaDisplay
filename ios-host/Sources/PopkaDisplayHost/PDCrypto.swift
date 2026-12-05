@@ -34,7 +34,7 @@ enum PDCrypto {
     static func hkdf(ikm: Data, salt: Data, info: String, count: Int) -> Data {
         let key = HKDF<SHA256>.deriveKey(
             inputKeyMaterial: SymmetricKey(data: ikm),
-            salt: SymmetricKey(data: salt),
+            salt: salt,
             info: Data(info.utf8),
             outputByteCount: count
         )
