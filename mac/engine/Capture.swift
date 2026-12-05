@@ -47,23 +47,36 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Send
   private var prevL: (mean: Double, edge: Double)?   // прошлый кадр (любой) — ещё движется ли картинка
   private var calm = 0    // после пробуждения: кадров подряд без перемен — анимация кончилась
 
-  func start(displayID: CGDirectDisplayID, width: Int, height: Int, showsCursor: Bool) async throws {
-    try await open(displayID: displayID, width: width, height: height, showsCursor: showsCursor)
+  func start(screen: VirtualScreen, width: Int, height: Int, showsCursor: Bool) async throws {
+    let displayID = screen.id
+    try await open(displayID: displayID, width: width, height: height, showsCursor: showsCursor, screen: screen)
     lock.withLock { params = (displayID, width, height, showsCursor) }
     if lock.withLock({ stopped }) { return }   // остановили, пока запускался, — не подписываться
     await MainActor.run { watchDisplays() }
   }
 
-  private func open(displayID: CGDirectDisplayID, width: Int, height: Int, showsCursor: Bool) async throws {
+  private func open(displayID: CGDirectDisplayID, width: Int, height: Int, showsCursor: Bool, screen: VirtualScreen? = nil) async throws {
     var display: SCDisplay?
     var map: ScreenMap?
+    var pendingScreen = screen
     for _ in 0..<30 {   // новый дисплей появляется в списке не сразу
       // видеоповтор macOS: наш дисплей — копия другого экрана, его в списке нет — снимаем тот (ScreenMap)
       map = ScreenMap.of(displayID, width: width, height: height)
       let target = map?.source ?? displayID
       display = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         .displays.first { $0.displayID == target }
-      if display != nil { break }
+      if display != nil, pendingScreen == nil || CGDisplayCopyDisplayMode(displayID) != nil {
+        if let screen = pendingScreen {
+          pendingScreen = nil
+          if try await screen.prepareForCapture(displayID) {
+            // Режим сменился: заново прочитать геометрию и экран захвата.
+            display = nil
+            continue
+          }
+        }
+        break
+      }
+      display = nil
       try await Task.sleep(nanoseconds: 100_000_000)
     }
     guard let d = display else { throw NSError(domain: "popkad", code: 3, userInfo: [NSLocalizedDescriptionKey: L("capture can't see the display", "захват не видит дисплей")]) }

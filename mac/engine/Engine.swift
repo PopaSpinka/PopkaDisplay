@@ -658,10 +658,9 @@ final class Engine {
         // крышка закрыта (экран включили щелчком мыши Малинки): встроенный — зеркалом нашего ещё до первого кадра —
         // Малинка растворит обои сразу в окно входа, а не в пустой второй экран
         if wakes { await waker.settleClamshell(ours: s.id) }
-        try await cap.start(displayID: s.id, width: lm.width, height: lm.height, showsCursor: showCursor)
+        try await cap.start(screen: s, width: lm.width, height: lm.height, showsCursor: showCursor)
         await MainActor.run {
           guard let self, !self.stopping else { return }
-          if let why = s.claim() { self.fail(L("wrong display: \(why)", "не тот дисплей: \(why)")); return }
           if !showCursor {
             var dl: CVDisplayLink?
             CVDisplayLinkCreateWithCGDisplay(s.id, &dl)
