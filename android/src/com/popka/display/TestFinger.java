@@ -1,9 +1,11 @@
 package com.popka.display;
 
+import android.Manifest;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -23,7 +25,12 @@ final class TestFinger extends BroadcastReceiver {
     TestFinger(Touch touch) { this.touch = touch; }
 
     void register(Context c) {
-        c.registerReceiver(this, new IntentFilter(ACTION), "android.permission.DUMP", h);
+        IntentFilter filter = new IntentFilter(ACTION);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            c.registerReceiver(this, filter, Manifest.permission.DUMP, h, Context.RECEIVER_EXPORTED);
+        } else {
+            c.registerReceiver(this, filter, Manifest.permission.DUMP, h);
+        }
     }
 
     @Override public void onReceive(Context c, Intent i) {
