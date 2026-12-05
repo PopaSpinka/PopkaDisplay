@@ -73,6 +73,40 @@ public final class PDHost: NSObject {
     private var frameCache: [UInt32: PDVideoFrame] = [:]
     private var frameOrder: [UInt32] = []
 
+    // capture bookkeeping
+    private enum PDSource { case replayKit, window }
+    private let stateLock = NSLock()
+    private var _streaming = false
+    private var _source: PDSource = .replayKit
+    private var _replayFrames = 0
+    private var captureStarted = false
+    private var helloCount = 0
+    private var tabletWidth = 0
+    private var tabletHeight = 0
+    private var tabletMode = false
+    private var sentFrames = 0
+    private let windowCapture = PDWindowCapture()
+    fileprivate static let tabletIPKey = "PopkaDisplayHost.tabletIP"
+
+    /// True while an encrypted session with the tablet is up; frames are only encoded then.
+    private var streaming: Bool {
+        get { stateLock.lock(); defer { stateLock.unlock() }; return _streaming }
+        set { stateLock.lock(); _streaming = newValue; stateLock.unlock() }
+    }
+    private var source: PDSource {
+        get { stateLock.lock(); defer { stateLock.unlock() }; return _source }
+        set { stateLock.lock(); _source = newValue; stateLock.unlock() }
+    }
+    private func bumpReplayFrames() -> Int {
+        stateLock.lock(); defer { stateLock.unlock() }
+        _replayFrames += 1
+        return _replayFrames
+    }
+    private var replayFrames: Int {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return _replayFrames
+    }
+
     private override init() { super.init() }
 
     fileprivate func install() {
@@ -83,8 +117,11 @@ public final class PDHost: NSObject {
                 forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
             ) { [weak self] _ in self?.startIfNeeded() }
 
+            PDStatus.shared.set("tweak", "loaded in \(Bundle.main.bundleIdentifier ?? "guest"), state \(UIApplication.shared.applicationState.rawValue)")
             if UIApplication.shared.applicationState == .active { self.startIfNeeded() }
-            NSLog("[PopkaDisplayHost] tweak loaded in %@", Bundle.main.bundleIdentifier ?? "guest")
+            // Inside LiveContainer didBecomeActive may already have fired before this dylib was loaded,
+            // and the state may not be .active yet: do not wait for a notification that never comes.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.startIfNeeded() }
         }
     }
 
@@ -94,11 +131,60 @@ public final class PDHost: NSObject {
             self.started = true
             self.discovery.onDatagram = { [weak self] data in self?.queue.async { self?.receive(data) } }
             self.discovery.onReady = { [weak self] in self?.queue.async { self?.sendHello() } }
+            PDStatus.shared.set("host", "starting (session \(String(self.session, radix: 16)))")
+            self.windowCapture.isActive = { [weak self] in self?.streaming ?? false }
+            self.windowCapture.maxSize = { [weak self] in
+                guard let self, self.tabletWidth > 0, self.tabletHeight > 0 else { return CGSize(width: 1600, height: 1600) }
+                return CGSize(width: self.tabletWidth, height: self.tabletHeight)
+            }
+            self.windowCapture.onFrame = { [weak self] buffer, pts in
+                self?.captureQueue.async { self?.ingest(buffer, pts: pts) }
+            }
             self.discovery.start()
             self.startTimers()
-            self.startReplayCapture()
+            self.startCapturePipeline()
+            self.scheduleManualFallback()
             self.sendHello()
         }
+    }
+
+    /// Bonjour often finds nothing inside LiveContainer. After 4 s without any endpoint, use a saved
+    /// tablet IP or ask for one.
+    private func scheduleManualFallback() {
+        queue.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let self, !self.discovery.hasConnection else { return }
+            if let ip = UserDefaults.standard.string(forKey: PDHost.tabletIPKey), !ip.isEmpty {
+                PDStatus.shared.set("bonjour", "nothing found; using saved IP \(ip)")
+                self.discovery.connectManual(ip: ip)
+            } else {
+                DispatchQueue.main.async { self.promptForTabletIP() }
+            }
+        }
+    }
+
+    private func promptForTabletIP() {
+        guard let controller = Self.topViewController() else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.promptForTabletIP() }
+            return
+        }
+        let alert = UIAlertController(
+            title: "PopkaDisplay",
+            message: "Tablet not found via Bonjour. Enter the tablet's Wi-Fi IP address (Android: Wi-Fi settings).",
+            preferredStyle: .alert
+        )
+        alert.addTextField { field in
+            field.keyboardType = .numbersAndPunctuation
+            field.placeholder = "192.168.1.50"
+            field.text = UserDefaults.standard.string(forKey: PDHost.tabletIPKey)
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Connect", style: .default) { [weak self, weak alert] _ in
+            let ip = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespaces)
+            guard !ip.isEmpty else { return }
+            UserDefaults.standard.set(ip, forKey: PDHost.tabletIPKey)
+            self?.discovery.connectManual(ip: ip)
+        })
+        controller.present(alert, animated: true)
     }
 
     private func startTimers() {
@@ -119,54 +205,85 @@ public final class PDHost: NSObject {
         pingTimer = ping
     }
 
-    private func startReplayCapture() {
-        DispatchQueue.main.async {
+    // MARK: capture
+
+    /// Capture runs from launch so that ReplayKit permission is settled early, but frames are only
+    /// encoded while a secure session exists (`streaming`).
+    private func startCapturePipeline() {
+        guard !captureStarted else { return }
+        captureStarted = true
+        DispatchQueue.main.async { self.startReplayKit() }
+    }
+
+    private func startReplayKit() {
         let recorder = RPScreenRecorder.shared()
+        PDStatus.shared.set("capture", "ReplayKit isAvailable=\(recorder.isAvailable)")
         guard recorder.isAvailable else {
-            NSLog("[PopkaDisplayHost] ReplayKit screen capture is unavailable in this guest process")
+            fallbackToWindowCapture("ReplayKit not available")
             return
         }
         recorder.startCapture(handler: { [weak self] sampleBuffer, sampleType, error in
             guard let self else { return }
             if let error {
-                NSLog("[PopkaDisplayHost] ReplayKit: %@", String(describing: error))
+                PDStatus.shared.set("capture", "ReplayKit handler error: \(error)")
                 return
             }
             guard sampleType == .video, CMSampleBufferIsValid(sampleBuffer),
                   let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-            self.captureQueue.async {
-                let width = CVPixelBufferGetWidth(pixelBuffer)
-                let height = CVPixelBufferGetHeight(pixelBuffer)
-                if self.encoder == nil || self.encoderWidth != width || self.encoderHeight != height {
-                    self.encoder = nil
-                    do {
-                        let enc = try PDVideoEncoder(width: width, height: height)
-                        enc.onOutput = { [weak self] frameID, displayTime, data, key in
-                            self?.queue.async { self?.sendVideoFrame(PDVideoFrame(id: frameID, displayTime: displayTime, data: data, keyFrame: key)) }
-                        }
-                        enc.onDrop = { id in NSLog("[PopkaDisplayHost] encoder dropped frame %u", id) }
-                        self.encoder = enc
-                        self.encoderWidth = width
-                        self.encoderHeight = height
-                    } catch {
-                        NSLog("[PopkaDisplayHost] encoder creation failed: %@", String(describing: error))
-                        return
-                    }
-                }
-                let id = self.nextFrame
-                self.nextFrame &+= 1
-                let displayTime = PDWire.uptimeNanoseconds()
-                self.encoder?.encode(pixelBuffer, frameID: id, displayTime: displayTime,
-                                     pts: CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
+            let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+            let count = self.bumpReplayFrames()
+            if count == 1 {
+                PDStatus.shared.set("capture", "ReplayKit frames flowing \(CVPixelBufferGetWidth(pixelBuffer))x\(CVPixelBufferGetHeight(pixelBuffer))")
             }
-        }, completionHandler: { error in
+            guard self.source == .replayKit else { return }
+            self.captureQueue.async { self.ingest(pixelBuffer, pts: pts) }
+        }, completionHandler: { [weak self] error in
+            guard let self else { return }
             if let error {
-                NSLog("[PopkaDisplayHost] cannot start ReplayKit: %@", String(describing: error))
-            } else {
-                NSLog("[PopkaDisplayHost] ReplayKit capture started")
+                self.fallbackToWindowCapture("ReplayKit start failed: \(error.localizedDescription)")
+                return
+            }
+            PDStatus.shared.set("capture", "ReplayKit started, waiting for frames")
+            // Started but silent (some LiveContainer builds): switch to in-process capture.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+                guard let self, self.replayFrames == 0 else { return }
+                self.fallbackToWindowCapture("ReplayKit started but delivered no frames")
             }
         })
+    }
+
+    private func fallbackToWindowCapture(_ reason: String) {
+        guard source != .window else { return }
+        source = .window
+        PDStatus.shared.set("capture", "window capture (\(reason))")
+        windowCapture.start(fps: 30)
+    }
+
+    /// Runs on captureQueue: size the encoder to the frame and encode.
+    private func ingest(_ pixelBuffer: CVPixelBuffer, pts: CMTime) {
+        guard streaming else { return }
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+        if encoder == nil || encoderWidth != width || encoderHeight != height {
+            encoder = nil
+            do {
+                let enc = try PDVideoEncoder(width: width, height: height)
+                enc.onOutput = { [weak self] frameID, displayTime, data, key in
+                    self?.queue.async { self?.sendVideoFrame(PDVideoFrame(id: frameID, displayTime: displayTime, data: data, keyFrame: key)) }
+                }
+                enc.onDrop = { id in NSLog("[PopkaDisplayHost] encoder dropped frame %u", id) }
+                encoder = enc
+                encoderWidth = width
+                encoderHeight = height
+                PDStatus.shared.set("video", "encoder \(width)x\(height) HEVC")
+            } catch {
+                PDStatus.shared.set("video", "encoder FAILED: \(error)")
+                return
+            }
         }
+        let id = nextFrame
+        nextFrame &+= 1
+        encoder?.encode(pixelBuffer, frameID: id, displayTime: PDWire.uptimeNanoseconds(), pts: pts)
     }
 
     private func sendHello() {
@@ -182,12 +299,17 @@ public final class PDHost: NSObject {
         if nameBytes.count < 32 { body.bytes(Data(repeating: 0, count: 32 - nameBytes.count)) }
         let flags: UInt8 = forcePairing ? 1 : 0
         discovery.send(PDWire.packet(.hello, flags: flags, session: session, body: body.data))
+        helloCount += 1
+        if !secure {
+            PDStatus.shared.set("hello", "sent \(helloCount)× — \(tabletMode ? "tablet answered (Mode)" : "no Mode reply from tablet yet")")
+        }
     }
 
     private func rekey() {
         session = UInt16.random(in: 1...UInt16.max)
         ephemeral = P256.KeyAgreement.PrivateKey()
         tx = nil; rx = nil; txCounter = 0; secure = false
+        streaming = false
         tabletEphemeral = nil
     }
 
@@ -202,6 +324,12 @@ public final class PDHost: NSObject {
             let nameBytes = packet.pdSlice(20..<34).prefix { $0 != 0 }
             tabletName = String(decoding: nameBytes, as: UTF8.self)
             let status = packet.pdU8(34)
+            tabletWidth = Int(width)
+            tabletHeight = Int(height)
+            if !tabletMode {
+                tabletMode = true
+                PDStatus.shared.set("mode", "tablet \(tabletName) \(width)x\(height), \(status == 0 ? "paired" : "needs pairing")")
+            }
             let tabletKey = packet.pdSlice(35..<100)
             let tabletE = packet.pdSlice(100..<165)
             guard tabletKey.count == 65, tabletE.count == 65 else { return }
@@ -218,7 +346,8 @@ public final class PDHost: NSObject {
                 txCounter = 0
                 tabletEphemeral = tabletE
                 secure = true
-                NSLog("[PopkaDisplayHost] secure session %04x with %@ (%ux%u)", session, tabletName, width, height)
+                streaming = true
+                PDStatus.shared.set("session", "secure with \(tabletName), sending video")
                 encoder?.requestKeyFrame()
                 return
             }
@@ -271,7 +400,7 @@ public final class PDHost: NSObject {
                 pair = nil
                 pairTimer?.cancel(); pairTimer = nil
                 forcePairing = false
-                NSLog("[PopkaDisplayHost] paired with %@", tabletName)
+                PDStatus.shared.set("pairing", "paired with \(tabletName)")
                 rekey()
                 sendHello()
             } else {
@@ -297,7 +426,7 @@ public final class PDHost: NSObject {
         timer.setEventHandler { [weak self] in self?.sendPairStep() }
         timer.resume()
         pairTimer = timer
-        NSLog("[PopkaDisplayHost] pairing requested; enter the code shown on the Android tablet")
+        PDStatus.shared.set("pairing", "requested; enter the code shown on the tablet")
     }
 
     private func sendPairStep() {
@@ -365,7 +494,7 @@ public final class PDHost: NSObject {
         discovery.send(PDWire.packet(.pairAbort, session: session))
         pair = nil
         pairTimer?.cancel(); pairTimer = nil
-        NSLog("[PopkaDisplayHost] pairing stopped: %@", reason)
+        PDStatus.shared.set("pairing", "stopped: \(reason)")
         forcePairing = false
     }
 
@@ -438,6 +567,10 @@ public final class PDHost: NSObject {
         let count = (frame.data.count + PDWire.payload - 1) / PDWire.payload
         guard count > 0, count <= Int(UInt16.max) else { return }
         for index in 0..<count { sendVideoChunk(frame, index: index, retransmit: false) }
+        sentFrames += 1
+        if sentFrames == 1 || sentFrames % 120 == 0 {
+            PDStatus.shared.set("video", "sent \(sentFrames) frames (last \(frame.data.count) B, \(frame.keyFrame ? "key" : "delta"))")
+        }
     }
 
     private func sendVideoChunk(_ frame: PDVideoFrame, index: Int, retransmit: Bool) {

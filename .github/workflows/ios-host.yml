@@ -3,7 +3,9 @@ name: iOS Host (LiveContainer)
 on:
   push:
     branches:
+      - main
       - feature/ios-livecontainer-host
+      - fix/ios-host-diagnostics
     paths:
       - "ios-host/**"
       - ".github/workflows/ios-host.yml"
@@ -32,7 +34,7 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath .build \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_ALLOWED=NO
       - name: Package dylib
         run: |
           mkdir -p artifact
