@@ -479,6 +479,7 @@ final class AppModel: ObservableObject {
 
   func connect() {
     guard on, engine == nil else { return }
+    guard state != .capturePermissionNeeded || CGPreflightScreenCaptureAccess() else { return }
     guard let pi = chosenPi else { state = .connecting; armFallback(); return }   // ищем — подключимся, как найдётся
     state = .connecting
     piName = pi.name
@@ -547,7 +548,7 @@ final class AppModel: ObservableObject {
       guard let self else { return }
       AppLog.write("состояние: \(st)")
       self.state = st
-      if case .stopped = st {   // монитора нет — ни проверочной картинки, ни списка устройств Малинки
+      if st.isStopped {   // монитора нет — ни проверочной картинки, ни списка устройств Малинки
         self.testPattern?.close(); self.testPattern = nil
         self.inputDevices = []
       }
@@ -561,10 +562,11 @@ final class AppModel: ObservableObject {
       case .pairing(.enterCode): self.pairWrong = false; self.showPair()
       case .pairing(.wrongCode): self.pairWrong = true; self.showPair()
       case .pairing(.failed): self.showPair()
-      case .stopped(let why?):
+      case .stopped(_?), .capturePermissionNeeded:
         self.engine = nil; self.stats = EngineStats(); self.brightness = nil
-        if self.on { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.connect() } }   // сбой — заново
-        _ = why
+        if self.on, st != .capturePermissionNeeded {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.connect() }
+        }
       default: break
       }
     }
@@ -1053,6 +1055,7 @@ final class AppModel: ObservableObject {
 
   func connectTablet() {
     guard tabletWanted, tabletEngine == nil, !macAsleep, !quitting else { return }
+    guard tabletState != .capturePermissionNeeded || CGPreflightScreenCaptureAccess() else { return }
     guard let t = chosenTablet else { tabletState = .connecting; return }   // ищем — подключимся, как найдётся
     tabletState = .connecting
     Discovery.resolve(t) { [weak self] addr, why in
@@ -1099,10 +1102,11 @@ final class AppModel: ObservableObject {
       case .pairing(.enterCode): self.pairingTablet = true; self.pairWrong = false; self.showPair()
       case .pairing(.wrongCode): self.pairingTablet = true; self.pairWrong = true; self.showPair()
       case .pairing(.failed): if self.pairingTablet { self.showPair() }
-      case .stopped(let why?):
+      case .stopped(_?), .capturePermissionNeeded:
         self.tabletEngine = nil; self.tabletStats = EngineStats(); self.tabletBrightness = nil
-        if self.tabletWanted { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.connectTablet() } }   // сбой — заново
-        _ = why
+        if self.tabletWanted, st != .capturePermissionNeeded {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.connectTablet() }
+        }
       default: break
       }
     }
@@ -1126,6 +1130,12 @@ final class AppModel: ObservableObject {
   }
 
   func pairTablet() { pairingTablet = true; tabletEngine?.pair() }
+
+  func requestScreenCapturePermission() {
+    guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else { return }
+    if state == .capturePermissionNeeded { connect() }
+    if tabletState == .capturePermissionNeeded { connectTablet() }
+  }
 
   // MARK: прочее
 

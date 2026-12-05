@@ -55,6 +55,13 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Send
     await MainActor.run { watchDisplays() }
   }
 
+  var onPermissionDenied: (() -> Void)?
+
+  static func isPermissionDenied(_ error: Error) -> Bool {
+    let error = error as NSError
+    return error.domain == SCStreamErrorDomain && error.code == SCStreamError.Code.userDeclined.rawValue
+  }
+
   private func open(displayID: CGDirectDisplayID, width: Int, height: Int, showsCursor: Bool, screen: VirtualScreen? = nil) async throws {
     var display: SCDisplay?
     var map: ScreenMap?
@@ -153,6 +160,10 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Send
           onNote?(String(format: "захват заново (%@) — за %.0f мс", why, Double(nowNs() - t0) / 1e6))
           break
         } catch {
+          if Self.isPermissionDenied(error) {
+            onPermissionDenied?()
+            break
+          }
           if attempt == 10 { onNote?("захват заново (\(why)) не вышел: \(error.localizedDescription)") }
           try? await Task.sleep(nanoseconds: 1_000_000_000)
         }

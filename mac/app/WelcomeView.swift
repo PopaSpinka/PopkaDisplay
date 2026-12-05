@@ -29,7 +29,7 @@ struct WelcomeView: View {
         Text(L("Four steps and you're done", "Четыре шага — и готово")).font(.system(size: 20, weight: .bold))
         step(1, screenOK, L("Allow Screen Recording", "Разрешить «Запись экрана»"),
              L("This lets the app see the second monitor's picture.", "Так программа видит картинку второго монитора.")) {
-          if !screenOK { Button(L("Allow…", "Разрешить…")) { CGRequestScreenCaptureAccess() } }
+          if !screenOK { Button(L("Allow…", "Разрешить…")) { m.requestScreenCapturePermission() } }
         }
         step(2, awdlOK, L("Allow turning off AWDL", "Разрешить выключать AWDL"),
              L("Otherwise the Mac's Wi‑Fi leaves its channel for 90 ms every half second. One command in Terminal; you type the password, once.",

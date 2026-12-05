@@ -56,6 +56,9 @@ struct PanelView: View {
       if tabletPairingNeeded {
         WideButton(title: L("Pair with Tablet…", "Сопрячь с планшетом…"), prominent: true) { m.pairTablet() }
       }
+      if capturePermissionNeeded {
+        WideButton(title: L("Allow Screen Recording…", "Разрешить запись экрана…")) { m.requestScreenCapturePermission() }
+      }
       if m.mouseNeedsPermission {
         WideButton(title: L("Allow Raspberry Pi Mouse…", "Разрешить мышь Малинки…")) { m.openAccessibilitySettings() }
           .help(L("The Raspberry Pi's mouse and keyboard control this Mac — Accessibility access is needed",
@@ -82,13 +85,14 @@ struct PanelView: View {
   /// Какие строки сейчас есть — сменились: строки съезжают плавно.
   private var rows: [Bool] {
     let r = [monitorBrightness, sound, showTablet, tabletBrightness, m.filmInPlayer && m.nowPlaying != nil,
-             pairingNeeded, tabletPairingNeeded, m.mouseNeedsPermission, ui.optionHeld]
+             pairingNeeded, tabletPairingNeeded, capturePermissionNeeded, m.mouseNeedsPermission, ui.optionHeld]
     return r
   }
 
-  private var needsGap: Bool { pairingNeeded || tabletPairingNeeded || m.mouseNeedsPermission || ui.optionHeld }
+  private var needsGap: Bool { pairingNeeded || tabletPairingNeeded || capturePermissionNeeded || m.mouseNeedsPermission || ui.optionHeld }
   private var pairingNeeded: Bool { if case .pairing(.needed) = m.state { return true }; return false }
   private var tabletPairingNeeded: Bool { if case .pairing(.needed) = m.tabletState { return true }; return false }
+  private var capturePermissionNeeded: Bool { m.state == .capturePermissionNeeded || m.tabletState == .capturePermissionNeeded }
   private var piName: String { m.piName.isEmpty ? (m.chosenPi?.name ?? L("Raspberry Pi", "Малинкой")) : m.piName }
 
   /// Круги экрана: Mac, телефон (Малинка или Mac знают телефон), ▶ (в плеере фильм или видео уже здесь).
@@ -141,6 +145,7 @@ struct PanelView: View {
     case .pairing(.needed): return L("not paired", "не сопряжён")
     case .pairing(.failed): return L("pairing failed", "не сопряглись")
     case .pairing: return L("pairing…", "сопряжение…")
+    case .capturePermissionNeeded: return L("screen recording permission required", "нужен доступ к записи экрана")
     case .stopped(let why?): return L("error — retrying: \(why)", "ошибка — пробую снова: \(why)")   // что за ошибка — целиком в подсказке строки
     case .connecting, .stopped(nil): return searching ? L("searching…", "ищу в сети…") : L("connecting…", "подключаюсь…")
     }
@@ -685,7 +690,7 @@ struct MenuLabel: View {
       }
       for x in screens {
         switch x.state {
-        case .pairing(.needed), .pairing(.failed), .stopped(_?): return .attention
+        case .pairing(.needed), .pairing(.failed), .stopped(_?), .capturePermissionNeeded: return .attention
         default: break
         }
       }

@@ -45,7 +45,15 @@ enum EngineState: Equatable {
   case connecting                 // ищу Pi / жду ответа
   case pairing(PairStep)          // сопряжение Mac и Pi
   case running(PiMode)            // дисплей есть, кадры идут
+  case capturePermissionNeeded    // macOS отклонила захват экрана
   case stopped(String?)           // остановлен (с причиной, если не сам)
+
+  var isStopped: Bool {
+    switch self {
+    case .stopped, .capturePermissionNeeded: true
+    default: false
+    }
+  }
 }
 
 /// Цифры за секунду — для панели.
@@ -640,6 +648,7 @@ final class Engine {
     }
     let cap = Capture()
     cap.onNote = { [weak self] n in DispatchQueue.main.async { self?.onNote?(n) } }
+    cap.onPermissionDenied = { [weak self] in DispatchQueue.main.async { self?.capturePermissionDenied() } }
     if let dir = Engine.supportDir, let d = FrameDump.fromFlag(dir: dir) {   // флажок dump-frames — первые кадры в файл
       cap.dump = d
       onNote?("запись первых кадров: \(d.path)")
@@ -680,7 +689,13 @@ final class Engine {
           self.startWallpaper(displayID: s.id, mode: lm, rotate: rot)
         }
       } catch {
-        await MainActor.run { self?.fail(L("capture: \(error.localizedDescription)", "захват: \(error.localizedDescription)")) }
+        await MainActor.run {
+          if Capture.isPermissionDenied(error) {
+            self?.capturePermissionDenied()
+          } else {
+            self?.fail(L("capture: \(error.localizedDescription)", "захват: \(error.localizedDescription)"))
+          }
+        }
       }
     }
   }
@@ -711,6 +726,12 @@ final class Engine {
   private func fail(_ why: String) {
     stop { _, _ in }
     set(.stopped(why))
+  }
+
+  private func capturePermissionDenied() {
+    guard !stopping else { return }
+    stop { _, _ in }
+    set(.capturePermissionNeeded)
   }
 
   /// Крышку открыли, экран сейчас погаснет: ни кадра, ни курсора больше — приёмник растворит в обоях последнюю
@@ -776,7 +797,7 @@ final class Engine {
         screen = nil      // виртуальный дисплей уходит
         if awdlHeld { AwdlGuard.shared.release(); awdlHeld = false }
         if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
-        if case .stopped = state {} else { set(.stopped(nil)) }
+        if !state.isStopped { set(.stopped(nil)) }
         done(summary, off)
       }
     }
