@@ -15,14 +15,16 @@ final class PDVideoEncoder {
 
     init(width: Int, height: Int, fps: Int = 60, bitrate: Int = 18_000_000) throws {
         var created: VTCompressionSession?
+        var encoderSpecification: [CFString: Any] = [:]
+        if #available(iOS 17.4, *) {
+            encoderSpecification[kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder] = true
+        }
         let status = VTCompressionSessionCreate(
             allocator: kCFAllocatorDefault,
             width: Int32(width),
             height: Int32(height),
             codecType: kCMVideoCodecType_HEVC,
-            encoderSpecification: [
-                kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true
-            ] as CFDictionary,
+            encoderSpecification: encoderSpecification.isEmpty ? nil : encoderSpecification as CFDictionary,
             imageBufferAttributes: nil,
             compressedDataAllocator: nil,
             outputCallback: nil,
@@ -83,7 +85,7 @@ final class PDVideoEncoder {
             }
             let (data, keyFrame) = Self.annexB(sampleBuffer)
             guard !data.isEmpty else {
-                if makeKeyFrame { self.requestKeyFrame() }
+                if makeKey { self.requestKeyFrame() }
                 self.onDrop?(frameID)
                 return
             }
