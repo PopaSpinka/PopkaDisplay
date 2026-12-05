@@ -177,7 +177,7 @@ public final class PDHost: NSObject {
         let nameBytes = Data(name.utf8.prefix(32))
         body.u8(UInt8(nameBytes.count))
         body.bytes(nameBytes)
-        if nameBytes.count < 32 { body.data.append(contentsOf: repeatElement(0, count: 32 - nameBytes.count)) }
+        if nameBytes.count < 32 { body.bytes(Data(repeating: 0, count: 32 - nameBytes.count)) }
         let flags: UInt8 = forcePairing ? 1 : 0
         discovery.send(PDWire.packet(.hello, flags: flags, session: session, body: body.data))
     }
