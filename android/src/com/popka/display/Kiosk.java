@@ -29,7 +29,14 @@ final class Kiosk extends BroadcastReceiver {
         this.a = a;
         dpm = (DevicePolicyManager) a.getSystemService(Context.DEVICE_POLICY_SERVICE);
         admin = new ComponentName(a, AdminReceiver.class);
-        a.registerReceiver(this, new IntentFilter(ACTION), "android.permission.DUMP", null);
+        IntentFilter filter = new IntentFilter(ACTION);
+        // Android 13+ требует флаг для динамических receiver. Команды киоска приходят извне
+        // только от adb/shell с android.permission.DUMP, поэтому receiver остаётся exported,
+        // но защищён системным разрешением DUMP.
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            a.registerReceiver(this, filter, "android.permission.DUMP", null, Context.RECEIVER_EXPORTED);
+        else
+            a.registerReceiver(this, filter, "android.permission.DUMP", null);
     }
 
     boolean owner() { return dpm != null && dpm.isDeviceOwnerApp(a.getPackageName()); }
