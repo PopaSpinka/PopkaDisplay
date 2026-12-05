@@ -1,0 +1,50 @@
+name: iOS Host (LiveContainer)
+
+on:
+  push:
+    branches:
+      - feature/ios-livecontainer-host
+    paths:
+      - "ios-host/**"
+      - ".github/workflows/ios-host.yml"
+  pull_request:
+    paths:
+      - "ios-host/**"
+      - ".github/workflows/ios-host.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Resolve package
+        working-directory: ios-host
+        run: xcodebuild -resolvePackageDependencies -scheme PopkaDisplayHost
+      - name: Build unsigned iOS dylib
+        working-directory: ios-host
+        run: |
+          xcodebuild \
+            -scheme PopkaDisplayHost \
+            -sdk iphoneos \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath .build \
+            CODE_SIGNING_ALLOWED=NO \
+            BUILD_LIBRARY_FOR_DISTRIBUTION=YES
+      - name: Package dylib
+        run: |
+          mkdir -p artifact
+          find ios-host/.build/Build/Products/Release-iphoneos -name 'libPopkaDisplayHost.dylib' -print -quit | \
+            xargs -I{} cp "{}" artifact/
+          test -s artifact/libPopkaDisplayHost.dylib
+          cp ios-host/README-RU.md artifact/
+          cd artifact && zip -9 ../PopkaDisplay-iOS-Host.zip *
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PopkaDisplay-iOS-Host
+          path: PopkaDisplay-iOS-Host.zip
+          if-no-files-found: error
+          retention-days: 30
