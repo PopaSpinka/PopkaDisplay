@@ -1,5 +1,6 @@
 package com.popka.display;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.admin.DevicePolicyManager;
 import android.content.BroadcastReceiver;
@@ -7,6 +8,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.os.Build;
 import android.util.Log;
 
 import java.io.File;
@@ -29,7 +31,12 @@ final class Kiosk extends BroadcastReceiver {
         this.a = a;
         dpm = (DevicePolicyManager) a.getSystemService(Context.DEVICE_POLICY_SERVICE);
         admin = new ComponentName(a, AdminReceiver.class);
-        a.registerReceiver(this, new IntentFilter(ACTION), "android.permission.DUMP", null);
+        IntentFilter filter = new IntentFilter(ACTION);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            a.registerReceiver(this, filter, Manifest.permission.DUMP, null, Context.RECEIVER_EXPORTED);
+        } else {
+            a.registerReceiver(this, filter, Manifest.permission.DUMP, null);
+        }
     }
 
     boolean owner() { return dpm != null && dpm.isDeviceOwnerApp(a.getPackageName()); }

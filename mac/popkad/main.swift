@@ -123,6 +123,9 @@ func onState(_ st: EngineState) {
   case .stopped(let why?):
     print(why)
     if !finishing { exit(1) }
+  case .capturePermissionNeeded:
+    print("захват: нужен доступ к записи экрана")
+    if !finishing { exit(1) }
   default: break
   }
 }
