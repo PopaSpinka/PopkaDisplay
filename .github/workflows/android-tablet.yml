@@ -1,0 +1,37 @@
+name: Android tablet APK
+
+on:
+  push:
+    branches:
+      - fix/android-17-startup-crash
+    paths:
+      - "android/**"
+      - ".github/workflows/android-tablet.yml"
+  pull_request:
+    paths:
+      - "android/**"
+      - ".github/workflows/android-tablet.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-34" "build-tools;35.0.0"
+      - name: Build tablet APK
+        run: |
+          export ANDROID_HOME="$ANDROID_SDK_ROOT"
+          bash android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PopkaDisplay-Android17-test
+          path: build/android/PopkaDisplay.apk
+          if-no-files-found: error
+          retention-days: 14
