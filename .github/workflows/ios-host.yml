@@ -33,7 +33,6 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath .build \
             CODE_SIGNING_ALLOWED=NO \
-            BUILD_LIBRARY_FOR_DISTRIBUTION=YES
       - name: Package dylib
         run: |
           mkdir -p artifact
