@@ -120,6 +120,7 @@ public final class PDHost: NSObject {
     }
 
     private func startReplayCapture() {
+        DispatchQueue.main.async {
         let recorder = RPScreenRecorder.shared()
         guard recorder.isAvailable else {
             NSLog("[PopkaDisplayHost] ReplayKit screen capture is unavailable in this guest process")
@@ -165,6 +166,7 @@ public final class PDHost: NSObject {
                 NSLog("[PopkaDisplayHost] ReplayKit capture started")
             }
         })
+        }
     }
 
     private func sendHello() {
