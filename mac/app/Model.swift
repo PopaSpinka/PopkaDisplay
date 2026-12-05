@@ -61,7 +61,8 @@ final class AppModel: ObservableObject {
   @Published var piName = ""
   @Published var pairWrong = false
   @Published var wifi = AppModel.readWifi()       // связь Mac: полоса, канал, скорость (CoreWLAN)
-  @Published var awdlRule = AwdlGuard.allowed()   // есть ли право выключать AWDL без пароля
+  @Published private(set) var awdlRule = false   // есть ли право выключать AWDL без пароля
+  private var checkingAwdlRule = false
   // настройки (UserDefaults)
   @Published var retina: Bool { didSet { save("retina", retina); restartIfRunning() } }
   /// Как повёрнут монитор Малинки по часовой: 0, 90, 180, 270 (docs/ROTATION.md; в «Дисплеях» macOS поворота у
@@ -227,6 +228,16 @@ final class AppModel: ObservableObject {
     }
   }
 
+  func checkAwdlRule() {
+    guard !checkingAwdlRule else { return }
+    checkingAwdlRule = true
+    Task {
+      let allowed = await Task.detached(priority: .utility) { AwdlGuard.allowed() }.value
+      checkingAwdlRule = false
+      if awdlRule != allowed { awdlRule = allowed }
+    }
+  }
+
   func boot() {
     AppLog.write("запуск \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "?"), автозапуск \(autoStart), Retina \(retina), качество \(quality.rawValue)")
     discovery.onChange = { [weak self] list in
@@ -237,6 +248,7 @@ final class AppModel: ObservableObject {
       if self.on, self.engine == nil { self.connect() }
     }
     AwdlGuard.log = { AppLog.write($0) }
+    checkAwdlRule()
     AwdlGuard.restoreIfLeftDown()   // прошлый запуск убили посреди сеанса — вернуть AWDL
     discovery.onLog = { AppLog.write($0) }
     discovery.start()

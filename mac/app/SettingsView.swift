@@ -518,7 +518,7 @@ private struct NetworkPane: View {
           Text(AwdlGuard.ruleCommand).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
             .textSelection(.enabled)
           Button(L("Copy", "Скопировать")) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(AwdlGuard.ruleCommand, forType: .string) }
-          Button(L("Check", "Проверить")) { m.awdlRule = AwdlGuard.allowed() }
+          Button(L("Check", "Проверить")) { m.checkAwdlRule() }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
       }
