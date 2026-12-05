@@ -2,6 +2,7 @@ import CoreMedia
 import CryptoKit
 import Foundation
 import Network
+import ObjectiveC
 import PDLoader
 import ReplayKit
 import UIKit
@@ -342,7 +343,7 @@ public final class PDHost: NSObject {
 
     private func submitPairCode(_ text: String) {
         guard var state = pair, state.stage == .waitingCode else { return }
-        let digits = String(text.filter(\.isNumber).prefix(6))
+        let digits = String(text.filter { $0.isNumber }.prefix(6))
         guard digits == state.code else {
             state.wrongEntries += 1
             pair = state
@@ -476,7 +477,7 @@ private extension UITextField {
     }
 }
 
-private enum PDMaxLengthKey { static var value = "PDMaxLengthKey" }
+private enum PDMaxLengthKey { static var value: UInt8 = 0 }
 
 @_cdecl("PDHostStartImpl")
 public func PDHostStartImpl() {
