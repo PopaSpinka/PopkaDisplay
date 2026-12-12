@@ -56,12 +56,13 @@ final class AppModel: ObservableObject {
   private var piShows: Bool { if case .running = state { return true }; return false }
   @Published var stats = EngineStats()
   @Published var brightness: Double?            // яркость монитора Pi, % (DDC/CI); nil — монитор не умеет
-  @Published var mouseNeedsPermission = false   // мышь Pi двигается, а «Универсального доступа» у программы нет
+  @Published private(set) var inputNeedsPermission = false   // ввод с приёмника требует «Универсальный доступ»
   @Published var mode: PiMode?
   @Published var piName = ""
   @Published var pairWrong = false
   @Published var wifi = AppModel.readWifi()       // связь Mac: полоса, канал, скорость (CoreWLAN)
-  @Published var awdlRule = AwdlGuard.allowed()   // есть ли право выключать AWDL без пароля
+  @Published private(set) var awdlRule = false   // есть ли право выключать AWDL без пароля
+  private var checkingAwdlRule = false
   // настройки (UserDefaults)
   @Published var retina: Bool { didSet { save("retina", retina); restartIfRunning() } }
   /// Как повёрнут монитор Малинки по часовой: 0, 90, 180, 270 (docs/ROTATION.md; в «Дисплеях» macOS поворота у
@@ -227,6 +228,16 @@ final class AppModel: ObservableObject {
     }
   }
 
+  func checkAwdlRule() {
+    guard !checkingAwdlRule else { return }
+    checkingAwdlRule = true
+    Task {
+      let allowed = await Task.detached(priority: .utility) { AwdlGuard.allowed() }.value
+      checkingAwdlRule = false
+      if awdlRule != allowed { awdlRule = allowed }
+    }
+  }
+
   func boot() {
     AppLog.write("запуск \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "?"), автозапуск \(autoStart), Retina \(retina), качество \(quality.rawValue)")
     discovery.onChange = { [weak self] list in
@@ -237,6 +248,7 @@ final class AppModel: ObservableObject {
       if self.on, self.engine == nil { self.connect() }
     }
     AwdlGuard.log = { AppLog.write($0) }
+    checkAwdlRule()
     AwdlGuard.restoreIfLeftDown()   // прошлый запуск убили посреди сеанса — вернуть AWDL
     discovery.onLog = { AppLog.write($0) }
     discovery.start()
@@ -467,6 +479,7 @@ final class AppModel: ObservableObject {
 
   func connect() {
     guard on, engine == nil else { return }
+    guard state != .capturePermissionNeeded || CGPreflightScreenCaptureAccess() else { return }
     guard let pi = chosenPi else { state = .connecting; armFallback(); return }   // ищем — подключимся, как найдётся
     state = .connecting
     piName = pi.name
@@ -525,7 +538,7 @@ final class AppModel: ObservableObject {
     o.audio = true   // звуковое устройство PopkaDisplay — пока идёт картинка (стоит ли драйвер — его дело)
     o.lidClosedAt = lid.closedAt
     o.rotation = rotation
-    let e = Engine(options: o)
+    let e = makeEngineWithInput(o)
     e.early = earlyPi; earlyPi = nil
     e.idle = idle
     e.awdlEnabled = awdlOff
@@ -535,13 +548,13 @@ final class AppModel: ObservableObject {
       guard let self else { return }
       AppLog.write("состояние: \(st)")
       self.state = st
-      if case .stopped = st {   // монитора нет — ни проверочной картинки, ни списка устройств Малинки
+      if st.isStopped {   // монитора нет — ни проверочной картинки, ни списка устройств Малинки
         self.testPattern?.close(); self.testPattern = nil
         self.inputDevices = []
       }
       switch st {
       case .running(let m):
-        self.mode = m; self.closeWindow("pair")
+        self.mode = m; self.closeWindow("pair"); self.piPowerOffAt = nil
         if self.lastPiMode != m { self.lastPiMode = m }
         self.defaults.set(self.engineHost, forKey: "lastPiHost")   // на случай, если поиск будет молчать
         self.defaults.set(self.piName, forKey: "lastPiName")
@@ -549,17 +562,18 @@ final class AppModel: ObservableObject {
       case .pairing(.enterCode): self.pairWrong = false; self.showPair()
       case .pairing(.wrongCode): self.pairWrong = true; self.showPair()
       case .pairing(.failed): self.showPair()
-      case .stopped(let why?):
+      case .stopped(_?), .capturePermissionNeeded:
         self.engine = nil; self.stats = EngineStats(); self.brightness = nil
-        if self.on { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.connect() } }   // сбой — заново
-        _ = why
+        // сбой — заново; запись экрана запрещена — ждать кнопки «Разрешить запись экрана…»
+        if self.on, st != .capturePermissionNeeded {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.connect() }
+        }
       default: break
       }
     }
     e.onSecond = { [weak self] st in
       self?.stats = st; self?.wifi = AppModel.readWifi()
     }
-    e.onMouseNeedsPermission = { [weak self] in self?.askMousePermission() }
     e.onNote = { AppLog.write($0) }
     e.onInputDevices = { [weak self] list in
       if self?.inputDevices != list {
@@ -588,21 +602,30 @@ final class AppModel: ObservableObject {
 
   var sessionActive: Bool { engine != nil }
 
-  // MARK: мышь и клавиатура Малинки — нужно «Универсальный доступ» (включает пользователь в Системных настройках)
+  // MARK: управление Mac с приёмника
 
-  private var permissionTimer: Timer?
-  private var permissionAsked = false
-  func askMousePermission() {
-    guard !PiMouse.allowed else { mouseNeedsPermission = false; return }
-    mouseNeedsPermission = true
-    AppLog.write("мышь или клавиатура Малинки в ходу — нужно разрешение «Универсальный доступ»")
-    if !permissionAsked { permissionAsked = true; PiMouse.askPermission() }   // окно macOS — раз за запуск
-    permissionTimer?.invalidate()   // дали — убрать просьбу
-    permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] t in
+  private var inputPermissionAsked = false
+
+  private func makeEngineWithInput(_ options: EngineOptions) -> Engine {
+    let engine = Engine(options: options)
+    engine.onInputNeedsPermission = { [weak self] in self?.askInputPermission() }
+    return engine
+  }
+
+  private func askInputPermission() {
+    guard !PiMouse.allowed, !inputNeedsPermission else { return }
+    inputNeedsPermission = true
+    AppLog.write("управление Mac с приёмника: нужно разрешение «Универсальный доступ»")
+    if !inputPermissionAsked {
+      inputPermissionAsked = true
+      PiMouse.askPermission()
+    }
+    Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] t in
       MainActor.assumeIsolated {
-        guard let self, PiMouse.allowed else { return }
-        self.mouseNeedsPermission = false
-        AppLog.write("разрешение «Универсальный доступ» есть — мышь и клавиатура Малинки работают")
+        guard let self else { t.invalidate(); return }
+        guard PiMouse.allowed else { return }
+        self.inputNeedsPermission = false
+        AppLog.write("управление Mac с приёмника: разрешение «Универсальный доступ» выдано")
         t.invalidate()
       }
     }
@@ -625,6 +648,25 @@ final class AppModel: ObservableObject {
     tabletBrightness = v
     tabletPacer.push { [weak self] in
       if let self, let b = self.tabletBrightness { (self.tabletEngine ?? self.tabletVideoEngine)?.setBrightness(Int(b.rounded())) }
+    }
+  }
+
+  // MARK: выключить Малинку — чтобы её можно было выдернуть из розетки (docs/PI.md, «Выключить»)
+
+  /// Когда попросили выключить Малинку: настройки пишут «выключается»; снова на связи — забывается.
+  @Published var piPowerOffAt: Date?
+  /// С Малинкой есть сеанс — полный или одной мыши: команда дойдёт.
+  var piReachable: Bool { (engine ?? inputEngine) != nil }
+
+  func powerOffPi() {
+    guard let e = engine ?? inputEngine else { return }
+    AppLog.write("выключить Малинку: прошу её завершить систему")
+    e.powerOffPi()
+    piPowerOffAt = Date()
+    // монитор — выключить: Малинки сейчас не будет (через 0,3 с — пусть повторы команды успеют уйти)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+      guard let self, self.on else { return }
+      self.setMonitor(false)
     }
   }
 
@@ -753,13 +795,15 @@ final class AppModel: ObservableObject {
         o.host = addr
         o.inputOnly = true
         o.input = self.inputForEngine
-        let e = Engine(options: o)
+        let e = self.makeEngineWithInput(o)
         // AWDL — как в полном сеансе: включённая, она уводит Wi-Fi на свои каналы, и пакеты мыши опаздывают (замер 24.11:
         // пинг до Малинки 95 % — 81 мс, каждый четвёртый дольше 20 мс; выключена — 6,3 мс и ни одного) — мышь рывками
         e.awdlEnabled = self.awdlOff
         e.onState = { [weak self, weak e] st in
           switch st {
-          case .running: AppLog.write("мышь Малинки работает без экрана (\(pi.name))")
+          case .running:
+            AppLog.write("мышь Малинки работает без экрана (\(pi.name))")
+            self?.piPowerOffAt = nil
           case .stopped(let why?):
             AppLog.write("мышь без экрана: \(why) — ещё раз через 3 с")
             if let self, self.inputEngine === e { self.inputEngine = nil }
@@ -767,7 +811,6 @@ final class AppModel: ObservableObject {
           default: break
           }
         }
-        e.onMouseNeedsPermission = { [weak self] in self?.askMousePermission() }
         e.onNote = { AppLog.write($0) }
         // яркость монитора под видео: Малинка сообщает её, когда видео пришло (сеанс одной мыши монитор не будит)
         e.onBrightness = { [weak self, weak e] p in
@@ -1041,6 +1084,7 @@ final class AppModel: ObservableObject {
 
   func connectTablet() {
     guard tabletWanted, tabletEngine == nil, !macAsleep, !quitting else { return }
+    guard tabletState != .capturePermissionNeeded || CGPreflightScreenCaptureAccess() else { return }
     guard let t = chosenTablet else { tabletState = .connecting; return }   // ищем — подключимся, как найдётся
     tabletState = .connecting
     Discovery.resolve(t) { [weak self] addr, why in
@@ -1071,7 +1115,7 @@ final class AppModel: ObservableObject {
     o.wake = !piShows            // крышка и зеркало — забота сеанса Малинки, пока картинка на ней (Engine.wake)
     o.lidClosedAt = lid.closedAt
     o.tabletSerial = defaults.string(forKey: "tabletSerial") ?? ""   // провод USB — сразу, если планшет уже знаком
-    let e = Engine(options: o)
+    let e = makeEngineWithInput(o)
     e.early = earlyTablet; earlyTablet = nil
     e.awdlEnabled = awdlOff
     e.idle = idle
@@ -1087,10 +1131,11 @@ final class AppModel: ObservableObject {
       case .pairing(.enterCode): self.pairingTablet = true; self.pairWrong = false; self.showPair()
       case .pairing(.wrongCode): self.pairingTablet = true; self.pairWrong = true; self.showPair()
       case .pairing(.failed): if self.pairingTablet { self.showPair() }
-      case .stopped(let why?):
+      case .stopped(_?), .capturePermissionNeeded:
         self.tabletEngine = nil; self.tabletStats = EngineStats(); self.tabletBrightness = nil
-        if self.tabletWanted { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.connectTablet() } }   // сбой — заново
-        _ = why
+        if self.tabletWanted, st != .capturePermissionNeeded {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.connectTablet() }
+        }
       default: break
       }
     }
@@ -1114,6 +1159,12 @@ final class AppModel: ObservableObject {
   }
 
   func pairTablet() { pairingTablet = true; tabletEngine?.pair() }
+
+  func requestScreenCapturePermission() {
+    guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else { return }
+    if state == .capturePermissionNeeded { connect() }
+    if tabletState == .capturePermissionNeeded { connectTablet() }
+  }
 
   // MARK: прочее
 

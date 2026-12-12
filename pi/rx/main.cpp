@@ -24,6 +24,7 @@ extern "C" {
 #include <poll.h>
 #include <pthread.h>
 #include <sched.h>
+#include <spawn.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/timerfd.h>
@@ -135,6 +136,7 @@ struct Rx {
   std::vector<std::pair<uint64_t, MouseMsg>> mouseRepeat;   // кнопка нажата/отпущена — повторить (вдруг пакет потерялся)
   // F2 и замочек: крышка MacBook закрыта — F2 зовёт на монитор стол Mac, замочек — заставка (Mac запирается)
   bool switchKeys = false;                 // Mac сказал: F1, F2 и замочек переключают (SWITCH_KEYS)
+  bool poweringOff = false;                // Mac сказал «выключись» (POWER_OFF): systemctl poweroff уже позван
   std::set<uint16_t> switchHeld;           // нажатые, что ушли на переключение: повтор и отпускание — никуда
   uint32_t macWantSeq = 0;
   std::vector<std::pair<uint64_t, MacWant>> macWantRepeat;   // «стол Mac» — ещё дважды тем же номером
@@ -986,6 +988,21 @@ struct Rx {
         if (on != switchKeys) {
           switchKeys = on;
           fprintf(stderr, on ? "F2 — стол Mac, замочек — заставка (крышка MacBook закрыта)\n" : "F2 и замочек — снова обычные клавиши\n");
+        }
+        break;
+      }
+      case POWER_OFF: {   // настройки Mac, «Выключить Малинку»: завершить систему — потом можно выдернуть из розетки
+        if (!haveSession || h->session != session || len < ssize_t(sizeof(PowerOff)) || poweringOff) return;
+        poweringOff = true;
+        fprintf(stderr, "Mac просит выключить Малинку — systemctl poweroff\n");
+        kms.setActive(false);   // монитор гаснет сразу: видно, что команда дошла
+        char a0[] = "systemctl", a1[] = "poweroff";
+        char* argv[] = {a0, a1, nullptr};
+        pid_t pid;
+        if (int e = posix_spawnp(&pid, "systemctl", nullptr, nullptr, argv, environ)) {
+          fprintf(stderr, "выключить не вышло: %s\n", strerror(e));
+          poweringOff = false;
+          kms.setActive(true);
         }
         break;
       }

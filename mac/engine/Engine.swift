@@ -45,7 +45,15 @@ enum EngineState: Equatable {
   case connecting                 // ищу Pi / жду ответа
   case pairing(PairStep)          // сопряжение Mac и Pi
   case running(PiMode)            // дисплей есть, кадры идут
+  case capturePermissionNeeded    // macOS отклонила захват экрана
   case stopped(String?)           // остановлен (с причиной, если не сам)
+
+  var isStopped: Bool {
+    switch self {
+    case .stopped, .capturePermissionNeeded: true
+    default: false
+    }
+  }
 }
 
 /// Цифры за секунду — для панели.
@@ -127,8 +135,8 @@ final class Engine {
   /// Что подключено к Pi (мышь, клавиатуры) — на главной очереди: в начале сеанса и при перемене.
   var onInputDevices: (([PiInputDevice]) -> Void)?
   /// Мышь или клавиатура Pi в ходу, а права «Универсальный доступ» нет — на главной очереди, один раз за сеанс.
-  var onMouseNeedsPermission: (() -> Void)?
-  private var mousePermissionSaid = false
+  var onInputNeedsPermission: (() -> Void)?
+  private var inputPermissionReported = false
   private var mouseSeconds = 0
   /// Папка программы (там журнал и записи хода курсора).
   static let supportDir: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
@@ -258,9 +266,9 @@ final class Engine {
     mouse.onNote = { [weak self] n in DispatchQueue.main.async { self?.onNote?(n) } }
     let needPermission: () -> Void = { [weak self] in
       DispatchQueue.main.async {
-        guard let self, !self.mousePermissionSaid else { return }
-        self.mousePermissionSaid = true
-        self.onMouseNeedsPermission?()
+        guard let self, !self.inputPermissionReported else { return }
+        self.inputPermissionReported = true
+        self.onInputNeedsPermission?()
       }
     }
     final class Pressed: @unchecked Sendable {   // только поток приёма PiLink
@@ -640,6 +648,7 @@ final class Engine {
     }
     let cap = Capture()
     cap.onNote = { [weak self] n in DispatchQueue.main.async { self?.onNote?(n) } }
+    cap.onPermissionDenied = { [weak self] in DispatchQueue.main.async { self?.capturePermissionDenied() } }
     if let dir = Engine.supportDir, let d = FrameDump.fromFlag(dir: dir) {   // флажок dump-frames — первые кадры в файл
       cap.dump = d
       onNote?("запись первых кадров: \(d.path)")
@@ -658,10 +667,9 @@ final class Engine {
         // крышка закрыта (экран включили щелчком мыши Малинки): встроенный — зеркалом нашего ещё до первого кадра —
         // Малинка растворит обои сразу в окно входа, а не в пустой второй экран
         if wakes { await waker.settleClamshell(ours: s.id) }
-        try await cap.start(displayID: s.id, width: lm.width, height: lm.height, showsCursor: showCursor)
+        try await cap.start(screen: s, width: lm.width, height: lm.height, showsCursor: showCursor)
         await MainActor.run {
           guard let self, !self.stopping else { return }
-          if let why = s.claim() { self.fail(L("wrong display: \(why)", "не тот дисплей: \(why)")); return }
           if !showCursor {
             var dl: CVDisplayLink?
             CVDisplayLinkCreateWithCGDisplay(s.id, &dl)
@@ -681,7 +689,13 @@ final class Engine {
           self.startWallpaper(displayID: s.id, mode: lm, rotate: rot)
         }
       } catch {
-        await MainActor.run { self?.fail(L("capture: \(error.localizedDescription)", "захват: \(error.localizedDescription)")) }
+        await MainActor.run {
+          if Capture.isPermissionDenied(error) {
+            self?.capturePermissionDenied()
+          } else {
+            self?.fail(L("capture: \(error.localizedDescription)", "захват: \(error.localizedDescription)"))
+          }
+        }
       }
     }
   }
@@ -714,6 +728,12 @@ final class Engine {
     set(.stopped(why))
   }
 
+  private func capturePermissionDenied() {
+    guard !stopping else { return }
+    stop { _, _ in }
+    set(.capturePermissionNeeded)
+  }
+
   /// Крышку открыли, экран сейчас погаснет: ни кадра, ни курсора больше — приёмник растворит в обоях последнюю
   /// картинку, а не стол, с которого macOS уводит окна на MacBook. На главной очереди.
   func freeze() {
@@ -723,6 +743,8 @@ final class Engine {
 
   /// Яркость монитора Pi, %.
   func setBrightness(_ percent: Int) { link?.sendBrightness(percent) }
+  /// Выключить Малинку: она завершит систему (docs/PI.md, «Выключить»).
+  func powerOffPi() { link?.sendPowerOff() }
 
   /// Записать путь каждого кадра с начала сеанса (CSV).
   func writeTraceNow(_ path: String) {
@@ -777,7 +799,7 @@ final class Engine {
         screen = nil      // виртуальный дисплей уходит
         if awdlHeld { AwdlGuard.shared.release(); awdlHeld = false }
         if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
-        if case .stopped = state {} else { set(.stopped(nil)) }
+        if !state.isStopped { set(.stopped(nil)) }
         done(summary, off)
       }
     }

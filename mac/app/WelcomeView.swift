@@ -6,14 +6,14 @@ import SwiftUI
 /// Состояние шагов (без @State: макросы SwiftUI есть только в Xcode, а собираем без него).
 final class WelcomeState: ObservableObject {
   @Published var screenOK = CGPreflightScreenCaptureAccess()
-  @Published var awdlOK = AwdlGuard.allowed()
+  @Published var awdlSkipped = false
 }
 
 struct WelcomeView: View {
   @EnvironmentObject var m: AppModel
   @StateObject private var st = WelcomeState()
   private var screenOK: Bool { st.screenOK }
-  private var awdlOK: Bool { st.awdlOK }
+  private var awdlOK: Bool { m.awdlRule || st.awdlSkipped }
   private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
   var body: some View {
@@ -29,7 +29,7 @@ struct WelcomeView: View {
         Text(L("Four steps and you're done", "Четыре шага — и готово")).font(.system(size: 20, weight: .bold))
         step(1, screenOK, L("Allow Screen Recording", "Разрешить «Запись экрана»"),
              L("This lets the app see the second monitor's picture.", "Так программа видит картинку второго монитора.")) {
-          if !screenOK { Button(L("Allow…", "Разрешить…")) { CGRequestScreenCaptureAccess() } }
+          if !screenOK { Button(L("Allow…", "Разрешить…")) { m.requestScreenCapturePermission() } }
         }
         step(2, awdlOK, L("Allow turning off AWDL", "Разрешить выключать AWDL"),
              L("Otherwise the Mac's Wi‑Fi leaves its channel for 90 ms every half second. One command in Terminal; you type the password, once.",
@@ -39,7 +39,7 @@ struct WelcomeView: View {
               Button(L("Copy Command", "Скопировать команду")) {
                 NSPasteboard.general.clearContents(); NSPasteboard.general.setString(AwdlGuard.ruleCommand, forType: .string)
               }
-              Button(L("Skip", "Пропустить")) { m.awdlOff = false; st.awdlOK = true }
+              Button(L("Skip", "Пропустить")) { m.awdlOff = false; st.awdlSkipped = true }
             }
           }
         }
@@ -59,7 +59,10 @@ struct WelcomeView: View {
       .padding(26)
     }
     .frame(width: 720, height: 500)
-    .onReceive(tick) { _ in st.screenOK = CGPreflightScreenCaptureAccess(); st.awdlOK = st.awdlOK || AwdlGuard.allowed() }
+    .onReceive(tick) { _ in
+      st.screenOK = CGPreflightScreenCaptureAccess()
+      if !awdlOK { m.checkAwdlRule() }
+    }
   }
 
   private func done() {

@@ -336,6 +336,7 @@ private struct MonitorPane: View {
       Caption(text: L("The monitor doesn't answer over DDC/CI — it will turn off instead of dimming",
                       "Монитор не отвечает по DDC/CI — вместо приглушения выключится")).padding(.horizontal, 12).padding(.top, 6)
     }
+    PiPowerOff()
   }
 
   /// «LG HDR QHD · 32″ · 2560 × 1440 · 75 Гц»
@@ -353,6 +354,37 @@ private struct MonitorPane: View {
   private var online: Bool {
     if case .running = m.state { return true }
     return m.chosenPi != nil
+  }
+}
+
+/// «Выключить Малинку»: она завершит систему — потом её можно выдернуть из розетки (docs/PI.md, «Выключить»).
+private struct PiPowerOff: View {
+  @EnvironmentObject var m: AppModel
+  @State private var asking = false
+  var body: some View {
+    Header(text: L("Raspberry Pi", "Малинка"))
+    Box {
+      Row(title: L("Shut Down Raspberry Pi", "Выключить Малинку"), line: false) {
+        Button(L("Shut Down…", "Выключить…")) { asking = true }
+          .controlSize(.small)
+          .disabled(!m.piReachable || m.piPowerOffAt != nil)
+      }
+    }
+    .confirmationDialog(L("Shut down the Raspberry Pi?", "Выключить Малинку?"), isPresented: $asking) {
+      Button(L("Shut Down", "Выключить"), role: .destructive) { m.powerOffPi() }
+    } message: {
+      Text(L("The monitor will go dark. To turn the Raspberry Pi back on, unplug it and plug it in again.",
+             "Монитор погаснет. Чтобы снова включить Малинку — выдерните её из розетки и вставьте обратно."))
+    }
+    Caption(text: caption).padding(.horizontal, 12).padding(.top, 6)
+  }
+  private var caption: String {
+    if m.piPowerOffAt != nil {
+      return L("Shutting down. Once the green light stops blinking (about 10 s), it's safe to unplug.",
+               "Выключается. Когда зелёный огонёк перестанет мигать (секунд 10), её можно выдернуть из розетки.")
+    }
+    if !m.piReachable { return L("The Raspberry Pi isn't connected", "Малинка не на связи") }
+    return L("So you can safely unplug it", "Чтобы безопасно выдернуть её из розетки")
   }
 }
 
@@ -449,7 +481,7 @@ private struct InputPane: View {
     Title(text: L("Mouse & Keyboard", "Мышь и клавиатура"), sub: devices, dot: m.piInput)
     Box {
       SwitchRow(title: L("Raspberry Pi mouse and keyboard", "Мышь и клавиатура Малинки"), line: false, on: $m.piInput)
-      if m.piInput && !(PiMouse.allowed && !m.mouseNeedsPermission) {
+      if m.piInput && !(PiMouse.allowed && !m.inputNeedsPermission) {
         Row(title: L("Accessibility access needed", "Нужен «Универсальный доступ»")) {
           Button(L("Open…", "Открыть…")) { m.openAccessibilitySettings() }.controlSize(.small)
         }
@@ -518,7 +550,7 @@ private struct NetworkPane: View {
           Text(AwdlGuard.ruleCommand).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
             .textSelection(.enabled)
           Button(L("Copy", "Скопировать")) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(AwdlGuard.ruleCommand, forType: .string) }
-          Button(L("Check", "Проверить")) { m.awdlRule = AwdlGuard.allowed() }
+          Button(L("Check", "Проверить")) { m.checkAwdlRule() }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
       }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PopkaDisplay — video to screens",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "YouTube video to the Raspberry Pi monitor and the tablet; the sound stays on the Mac (needs the PopkaDisplay app)",
   "background": { "service_worker": "sw.js" },
   "host_permissions": ["http://127.0.0.1/*"],

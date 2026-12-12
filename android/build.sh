@@ -27,7 +27,7 @@ if [ ! -s "$KEYS/release.jks" ]; then
 fi
 
 # версия выпуска — здесь; номер (versionCode) — число коммитов: растёт с каждым, ставится поверх прежнего
-VERSION=1.0.1
+VERSION=1.0.2
 RELEASE=0; [ "${1:-}" = release ] && RELEASE=1
 CODE=$(git -C "$ROOT" rev-list --count HEAD)
 if [ $RELEASE = 1 ]; then NAME=$VERSION; DEBUG=; APK=PopkaDisplay-$VERSION.apk

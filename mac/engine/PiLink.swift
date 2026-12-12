@@ -445,6 +445,14 @@ final class PiLink: @unchecked Sendable {
   }
 
 
+  /// Выключить Малинку (настройки, «Выключить Малинку»): она завершит систему. Трижды — пакет может потеряться.
+  func sendPowerOff() {
+    var b = Bytes(); head(&b, .powerOff)
+    for _ in 0..<8 { b.u8(0) }
+    send(b)
+    for ms in [30, 100] { DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + .milliseconds(ms)) { [weak self] in self?.send(b) } }
+  }
+
   func sendBrightness(_ percent: Int) {
     var b = Bytes(); head(&b, .brightness)
     b.u8(UInt8(clamping: percent)); b.u8(0); b.u8(0); b.u8(0)

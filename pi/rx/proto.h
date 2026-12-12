@@ -17,7 +17,7 @@ enum Type : uint8_t { VIDEO = 1, HELLO = 2, MODE = 3, PING = 4, PONG = 5, RECOVE
                      PAIR_ABORT = 20, BRIGHTNESS = 21, MOUSE = 22, KEYS = 23, INPUT_DEVS = 24, WALL = 25, WALL_ACK = 26,
                      IDLE = 27, AUDIO = 30, AUDIO_NACK = 31, AUDIO_STAT = 32, VIEW = 33,
                      MOVIE_OPEN = 34, MOVIE_TIME = 35, MOVIE_STOP = 36, MOVIE_STATE = 37,
-                     SWITCH_KEYS = 41, MAC_WANT = 42 };
+                     SWITCH_KEYS = 41, MAC_WANT = 42, POWER_OFF = 44 };
 // Открытые (до ключей сеанса): HELLO, MODE, PAIR_*. Остальные — зашифрованы: заголовок | u64 номер | тело | метка.
 inline bool clearType(uint8_t t) { return t == HELLO || t == MODE || (t >= PAIR_START && t <= PAIR_ABORT); }
 enum ModeStatus : uint8_t { PAIRED = 0, NEED_PAIRING = 1, BUSY = 2 };
@@ -127,6 +127,9 @@ struct SwitchKeys { Head h; uint8_t on, pad[7]; };
 // заставку». seq растёт; трижды (сейчас, через 3 и 10 мс) тем же номером.
 enum MacWantWhat : uint8_t { MAC_DESK = 0, MAC_LOCK = 1 };
 struct MacWant { Head h; uint32_t seq; uint8_t what, pad[3]; };
+// Mac → Pi: выключись (настройки Mac, «Выключить Малинку»): Pi завершает систему — потом её можно выдернуть из
+// розетки. Mac шлёт трижды; повтор безвреден.
+struct PowerOff { Head h; uint8_t pad[8]; };
 #pragma pack(pop)
 
 static_assert(sizeof(Video) == 28 && sizeof(Mode) == 99 && sizeof(Hello) == 109 && sizeof(Report) == 56 && sizeof(Cursor) == 40 &&
@@ -134,7 +137,7 @@ static_assert(sizeof(Video) == 28 && sizeof(Mode) == 99 && sizeof(Hello) == 109 
               sizeof(MouseMsg) == 40 && sizeof(KeyMsg) == 24 && sizeof(InputDevs) == 364 && sizeof(WallChunk) == 20 && sizeof(IdleMsg) == 16 &&
               sizeof(AudioMsg) == 16 && sizeof(AudioNack) == 16 && sizeof(AudioStat) == 32 && sizeof(ViewMsg) == 16 &&
               sizeof(MovieTime) == 32 && sizeof(MovieOpen) == 40 && sizeof(MovieStop) == 16 && sizeof(MovieState) == 24 &&
-              sizeof(SwitchKeys) == 16 && sizeof(MacWant) == 16,
+              sizeof(SwitchKeys) == 16 && sizeof(MacWant) == 16 && sizeof(PowerOff) == 16,
               "размеры протокола");
 
 }  // namespace proto
